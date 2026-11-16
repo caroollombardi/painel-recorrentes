@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   marcosDoProjeto, RE_FORA_DO_FLUXO, type SocProjeto, type SocTask,
-} from "./_lib/societario-core";
+} from "./_lib/societario-core.js";
 
 // =====================================================================
 // Indicadores da área de Societário · sincronização Asana → Supabase
