@@ -25,7 +25,7 @@ const PARALELO = 6;
 const TIME_SOCIETARIO = "1211438987886766";   // WSA - SOCIETÁRIO
 const TAG_SOCIETARIO = "1209784987429990";    // WSA - Societário
 
-const OPT_PROJETO = "name,created_at,modified_at,completed,completed_at,archived,permalink_url,current_status_update.status_type";
+const OPT_PROJETO = "name,created_at,modified_at,completed,completed_at,archived,permalink_url,current_status_update.status_type,current_status_update.created_at";
 const OPT_TAREFA = [
   "name", "created_at", "completed", "completed_at", "due_on", "permalink_url",
   "tags.name", "memberships.section.name", "memberships.section.gid", "memberships.project.gid",
@@ -175,6 +175,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // 3. Grava no Supabase
     await gravar(SUPA_URL!, SUPA_SECRET!, "societario_projetos", linhasProjeto, "projeto_gid");
     await gravar(SUPA_URL!, SUPA_SECRET!, "societario_documentos", linhasDocumento, "id");
+
+    // 4. Apaga o que não veio nesta leitura (projeto arquivado, mensal, excluído ou documento que sumiu)
+    for (const tabela of ["societario_documentos", "societario_projetos"]) {
+      const r = await fetch(`${SUPA_URL}/rest/v1/${tabela}?sincronizado_em=lt.${encodeURIComponent(agora)}`, {
+        method: "DELETE",
+        headers: {
+          apikey: SUPA_SECRET!,
+          ...(SUPA_SECRET!.startsWith("sb_") ? {} : { Authorization: `Bearer ${SUPA_SECRET}` }),
+          Prefer: "return=minimal",
+        },
+      });
+      if (!r.ok) throw new Error(`Supabase limpeza ${tabela}: ${r.status} ${await r.text()}`);
+    }
 
     return res.status(200).json({ ok: true, desde, projetos: linhasProjeto.length, documentos: linhasDocumento.length });
   } catch (err) {

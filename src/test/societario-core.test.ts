@@ -142,3 +142,12 @@ describe("tarefa cancelada não conta", () => {
     expect(m.kickoff_em).toBeNull();
   });
 });
+
+describe("status Concluído no Asana", () => {
+  it("projeto com status complete conta como encerrado", () => {
+    const p = { ...projeto("2026-01-10"), current_status_update: { status_type: "complete", created_at: "2026-03-20T15:00:00Z" } };
+    const m = marcosDoProjeto(p, [t("Kickoff", { feito: "2026-01-12", prazo: "2026-01-12" })], HOJE);
+    expect(m.encerrado).toBe(true);
+    expect(m.encerrado_em).toBe("2026-03-20");
+  });
+});

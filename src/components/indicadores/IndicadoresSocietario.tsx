@@ -6,10 +6,13 @@ import { PopAnexo } from "@/components/indicadores/PopAnexo";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
+import { Input } from "@/components/ui/input";
 
 // Indicadores da área de Societário. Os números vêm de vw_societario_projetos e
 // societario_documentos (Supabase), alimentadas por /api/sync-societario a partir do Asana.
-// Visão anual: o número grande é o do ano; as barras mostram a evolução mês a mês.
+// Filtro de período (padrão: este ano). O número grande é o do período; as barras mostram mês a mês.
+// "Projetos parados hoje" (S6) é sempre a foto de hoje e não depende do período.
 
 const META_KICKOFF = 5;       // dias úteis da abertura do projeto ao kickoff
 const META_CRONOGRAMA = 2;    // dias úteis do kickoff ao cronograma macro
@@ -58,12 +61,40 @@ const media = (xs: (number | null | undefined)[]) => {
   const v = xs.filter((x): x is number => x != null);
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
 };
-const anoDe = (iso?: string | null) => (iso ? Number(iso.slice(0, 4)) : null);
-const mesDe = (iso?: string | null) => (iso ? Number(iso.slice(5, 7)) - 1 : -1);
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const fmtDataCompleta = (v: string) => v.split("-").reverse().join("/");
+
+// Meses ("AAAA-MM") entre duas datas, inclusive
+function mesesEntre(de: string, ate: string): string[] {
+  const out: string[] = [];
+  let [a, m] = de.slice(0, 7).split("-").map(Number);
+  const fim = ate.slice(0, 7);
+  for (let i = 0; i < 60; i++) {
+    const k = `${a}-${String(m).padStart(2, "0")}`;
+    out.push(k);
+    if (k >= fim) break;
+    m += 1; if (m > 12) { m = 1; a += 1; }
+  }
+  return out;
+}
+
+type Preset = "ano" | "12m" | "6m" | "3m" | "mes" | "personalizado" | `ano-${number}`;
+
+function periodoDoPreset(preset: Preset, hoje: Date): { de: string; ate: string } | null {
+  const y = hoje.getFullYear(), m = hoje.getMonth();
+  const voltaMeses = (n: number) => ({ de: iso(new Date(y, m - n + 1, 1)), ate: iso(hoje) });
+  if (preset === "ano") return { de: `${y}-01-01`, ate: iso(hoje) };
+  if (preset === "12m") return voltaMeses(12);
+  if (preset === "6m") return voltaMeses(6);
+  if (preset === "3m") return voltaMeses(3);
+  if (preset === "mes") return voltaMeses(1);
+  if (preset.startsWith("ano-")) { const a = preset.slice(4); return { de: `${a}-01-01`, ate: `${a}-12-31` }; }
+  return null;
+}
 const nome = (p: { projeto_nome: string | null }) => p.projeto_nome ?? "Projeto sem nome";
 
-function Barras({ valores, fmt, max, mesAtual }: {
-  valores: (number | null)[]; fmt: (v: number) => string; max?: number; mesAtual: number;
+function Barras({ valores, fmt, max, rotulos, destaque }: {
+  valores: (number | null)[]; fmt: (v: number) => string; max?: number; rotulos: string[]; destaque: number;
 }) {
   const teto = max ?? Math.max(1, ...valores.map((v) => v ?? 0));
   return (
@@ -72,10 +103,10 @@ function Barras({ valores, fmt, max, mesAtual }: {
         <div key={i} className="flex-1 h-full flex flex-col justify-end items-center gap-1">
           <span className="text-[9px] tabular-nums text-muted-foreground">{v == null ? "" : fmt(v)}</span>
           <div
-            className={cn("w-full rounded-t-sm", i === mesAtual ? "bg-primary" : "bg-muted")}
+            className={cn("w-full rounded-t-sm", i === destaque ? "bg-primary" : "bg-muted")}
             style={{ height: `${v == null ? 0 : Math.max(4, (v / teto) * 100)}%` }}
           />
-          <span className="text-[9px] text-muted-foreground">{MESES[i].slice(0, 1).toUpperCase()}</span>
+          <span className="text-[9px] text-muted-foreground">{rotulos[i]}</span>
         </div>
       ))}
     </div>
@@ -83,7 +114,7 @@ function Barras({ valores, fmt, max, mesAtual }: {
 }
 
 function Indicador({ codigo, nome, valor, detalhe, nota, alerta, children }: {
-  codigo: string; nome: string; valor: string; detalhe: string; nota?: string | null; alerta?: boolean; children?: React.ReactNode;
+  codigo: string; nome: string; valor: React.ReactNode; detalhe: string; nota?: string | null; alerta?: boolean; children?: React.ReactNode;
 }) {
   return (
     <section className="bg-card p-5 flex flex-col">
@@ -91,9 +122,9 @@ function Indicador({ codigo, nome, valor, detalhe, nota, alerta, children }: {
         <span className="text-[11px] font-semibold text-primary">{codigo}</span>
         <h3 className="text-sm font-medium text-foreground">{nome}</h3>
       </div>
-      <p className={cn("text-[34px] font-display font-semibold tabular-nums leading-none tracking-tight mt-3", alerta && "text-destructive")}>
+      <div className={cn("text-[34px] font-display font-semibold tabular-nums leading-none tracking-tight mt-3", alerta && "text-destructive")}>
         {valor}
-      </p>
+      </div>
       <p className="text-[13px] text-muted-foreground mt-1.5">{detalhe}</p>
       {children}
       {nota && <p className="text-xs text-muted-foreground mt-3 leading-relaxed">{nota}</p>}
@@ -131,7 +162,23 @@ function Lista<T>({ titulo, vazio, itens, rotulo, url, detalhe, chave }: {
 
 export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
   const hoje = new Date();
-  const [ano, setAno] = useState(hoje.getFullYear());
+  const [preset, setPreset] = useState<Preset>("ano");
+  const [periodo, setPeriodo] = useState(() => periodoDoPreset("ano", new Date())!);
+  const { de, ate } = periodo;
+  const noPeriodo = (d?: string | null) => !!d && d >= de && d <= ate;
+  const escolherPreset = (v: Preset) => {
+    setPreset(v);
+    const p = periodoDoPreset(v, new Date());
+    if (p) setPeriodo(p);
+  };
+  const mudarData = (campo: "de" | "ate", valor: string) => {
+    if (!valor) return;
+    setPreset("personalizado");
+    setPeriodo((p) => {
+      const novo = { ...p, [campo]: valor };
+      return novo.de <= novo.ate ? novo : { de: novo.ate, ate: novo.de };
+    });
+  };
   const [projetos, setProjetos] = useState<Projeto[]>([]);
   const [documentos, setDocumentos] = useState<Documento[]>([]);
   const [estado, setEstado] = useState<"carregando" | "ok" | string>("carregando");
@@ -156,26 +203,27 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
     return () => { vivo = false; };
   }, [versao]);
 
-  const anos = useMemo(() => {
-    const s = new Set<number>([hoje.getFullYear()]);
-    for (const p of projetos) [p.kickoff_em, p.primeira_entrega_em, p.encerrado_em].forEach((d) => { const a = anoDe(d); if (a) s.add(a); });
-    return [...s].sort((a, b) => b - a);
-  }, [projetos]);
+  const meses = useMemo(() => mesesEntre(de, ate), [de, ate]);
+  const variosAnos = de.slice(0, 4) !== ate.slice(0, 4);
+  const rotulos = meses.map((k) => {
+    const [a, m] = k.split("-");
+    const r = MESES[Number(m) - 1];
+    return meses.length > 12 ? r.slice(0, 1).toUpperCase() : variosAnos ? `${r}/${a.slice(2)}` : r;
+  });
+  const destaque = meses.indexOf(iso(hoje).slice(0, 7));
 
-  const mesAtual = ano === hoje.getFullYear() ? hoje.getMonth() : -1;
-
-  // Agrupa um indicador por mês dentro do ano escolhido
+  // Agrupa um indicador por mês dentro do período
   const porMes = <T,>(itens: T[], data: (x: T) => string | null, valor: (xs: T[]) => number | null) =>
-    Array.from({ length: 12 }, (_, m) => {
-      const doMes = itens.filter((x) => anoDe(data(x)) === ano && mesDe(data(x)) === m);
+    meses.map((k) => {
+      const doMes = itens.filter((x) => noPeriodo(data(x)) && data(x)!.startsWith(k));
       return doMes.length ? valor(doMes) : null;
     });
 
   const c = useMemo(() => {
-    const comKickoff = projetos.filter((p) => anoDe(p.kickoff_em) === ano);
-    const comEntrega = projetos.filter((p) => anoDe(p.primeira_entrega_em) === ano && p.du_kickoff_primeira_entrega != null);
-    const encerrados = projetos.filter((p) => anoDe(p.encerrado_em) === ano && p.dc_kickoff_encerramento != null);
-    const docs = documentos.filter((d) => d.exigido && anoDe(d.produzido_em) === ano);
+    const comKickoff = projetos.filter((p) => noPeriodo(p.kickoff_em));
+    const comEntrega = projetos.filter((p) => noPeriodo(p.primeira_entrega_em) && p.du_kickoff_primeira_entrega != null);
+    const encerrados = projetos.filter((p) => noPeriodo(p.encerrado_em) && p.dc_kickoff_encerramento != null);
+    const docs = documentos.filter((d) => d.exigido && noPeriodo(d.produzido_em));
     const comCronograma = comKickoff.filter((p) => p.du_kickoff_cronograma != null);
     const parados = projetos
       .filter((p) => !p.encerrado && p.kickoff_em && (p.du_sem_movimentacao ?? 0) > LIMITE_PARADO)
@@ -199,10 +247,10 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
       s5Mes: porMes(encerrados, (p) => p.encerrado_em, (xs) => media(xs.map((p) => p.dc_kickoff_encerramento))),
       semEsqueleto: docs.filter((d) => !d.esqueleto_validado).sort((a, b) => b.produzido_em.localeCompare(a.produzido_em)),
     };
-  }, [projetos, documentos, ano]);
+  }, [projetos, documentos, de, ate, meses]);
 
   const doAno = projetos
-    .filter((p) => anoDe(p.kickoff_em) === ano || (!p.encerrado && p.kickoff_em && anoDe(p.kickoff_em)! < ano))
+    .filter((p) => noPeriodo(p.kickoff_em) || (!p.encerrado && p.kickoff_em && p.kickoff_em < de))
     .sort((a, b) => (b.kickoff_em ?? "").localeCompare(a.kickoff_em ?? ""));
 
   return (
@@ -216,12 +264,28 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <PopAnexo area="societario" titulo="Fluxo de Societário" />
-          <Select value={String(ano)} onValueChange={(v) => setAno(Number(v))}>
-            <SelectTrigger className="w-[100px]" aria-label="Ano"><SelectValue /></SelectTrigger>
+          <Select value={preset} onValueChange={(v) => escolherPreset(v as Preset)}>
+            <SelectTrigger className="w-[170px]" aria-label="Período"><SelectValue /></SelectTrigger>
             <SelectContent>
-              {anos.map((a) => <SelectItem key={a} value={String(a)}>{a}</SelectItem>)}
+              <SelectItem value="ano">Este ano</SelectItem>
+              <SelectItem value="12m">Últimos 12 meses</SelectItem>
+              <SelectItem value="6m">Últimos 6 meses</SelectItem>
+              <SelectItem value="3m">Últimos 3 meses</SelectItem>
+              <SelectItem value="mes">Este mês</SelectItem>
+              {[1, 2].map((n) => {
+                const a = hoje.getFullYear() - n;
+                return <SelectItem key={a} value={`ano-${a}`}>{a}</SelectItem>;
+              })}
+              <SelectItem value="personalizado">Personalizado</SelectItem>
             </SelectContent>
           </Select>
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Input type="date" value={de} max={ate} onChange={(e) => mudarData("de", e.target.value)}
+              className="h-9 w-[140px] text-xs" aria-label="De" />
+            até
+            <Input type="date" value={ate} min={de} onChange={(e) => mudarData("ate", e.target.value)}
+              className="h-9 w-[140px] text-xs" aria-label="Até" />
+          </div>
         </div>
       </div>
 
@@ -238,45 +302,71 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
             <Indicador codigo="S1" nome="Abertura → kickoff" valor={c.s1 == null ? "—" : `${dias(c.s1)} d`}
               detalhe={c.comKickoff.length
                 ? `dias úteis em média · ${c.s1Meta} de ${plural(c.comKickoff.length, "projeto", "projetos")} dentro da meta de ${META_KICKOFF}`
-                : "Nenhum kickoff no ano"}
+                : "Nenhum kickoff no período"}
               nota="Da abertura do projeto no Asana (assinatura do contrato) até a reunião de kickoff.">
-              <Barras valores={c.s1Mes} fmt={dias} mesAtual={mesAtual} />
+              <Barras valores={c.s1Mes} fmt={dias} rotulos={rotulos} destaque={destaque} />
             </Indicador>
 
             <Indicador codigo="S2" nome="Kickoff → cronograma macro" valor={c.s2 == null ? "—" : `${dias(c.s2)} d`}
               detalhe={c.comCronograma.length
                 ? `dias úteis em média · ${c.s2Meta} de ${c.comCronograma.length} dentro da meta de ${META_CRONOGRAMA}`
-                : "Nenhum cronograma registrado no ano"}
+                : "Nenhum cronograma registrado no período"}
               nota={c.comKickoff.length > c.comCronograma.length
-                ? `${plural(c.comKickoff.length - c.comCronograma.length, "projeto com kickoff no ano não tem", "projetos com kickoff no ano não têm")} tarefa de cronograma no Asana.`
+                ? `${plural(c.comKickoff.length - c.comCronograma.length, "projeto com kickoff no período não tem", "projetos com kickoff no período não têm")} tarefa de cronograma no Asana.`
                 : null}>
-              <Barras valores={c.s2Mes} fmt={dias} mesAtual={mesAtual} />
+              <Barras valores={c.s2Mes} fmt={dias} rotulos={rotulos} destaque={destaque} />
             </Indicador>
 
             <Indicador codigo="S3" nome="Kickoff → 1ª entrega" valor={c.s3 == null ? "—" : `${dias(c.s3)} d`}
               detalhe={c.comEntrega.length
-                ? `dias úteis em média · ${plural(c.comEntrega.length, "projeto", "projetos")} com 1ª minuta entregue no ano`
-                : "Nenhuma primeira entrega no ano"}>
-              <Barras valores={c.s3Mes} fmt={dias} mesAtual={mesAtual} />
+                ? `dias úteis em média · ${plural(c.comEntrega.length, "projeto", "projetos")} com 1ª minuta entregue no período`
+                : "Nenhuma primeira entrega no período"}>
+              <Barras valores={c.s3Mes} fmt={dias} rotulos={rotulos} destaque={destaque} />
             </Indicador>
 
             <Indicador codigo="S4" nome="Minutas com esqueleto validado" valor={pct(c.s4)}
               detalhe={c.docs.length
-                ? `${c.docs.length - c.semEsqueleto.length} de ${plural(c.docs.length, "documento", "documentos")} produzidos no ano`
-                : "Nenhum documento produzido no ano"}
+                ? `${c.docs.length - c.semEsqueleto.length} de ${plural(c.docs.length, "documento", "documentos")} produzidos no período`
+                : "Nenhum documento produzido no período"}
               nota="Contrato social, alteração contratual, acordo de sócios, CCVQ, opção de compra/vesting e mútuo. Documentos anteriores a 15/07/2026 ficam fora.">
-              <Barras valores={c.s4Mes} fmt={pct} max={100} mesAtual={mesAtual} />
+              <Barras valores={c.s4Mes} fmt={pct} max={100} rotulos={rotulos} destaque={destaque} />
             </Indicador>
 
             <Indicador codigo="S5" nome="Kickoff → encerramento" valor={c.s5 == null ? "—" : `${dias(c.s5)} d`}
               detalhe={c.encerrados.length
-                ? `dias corridos em média · ${plural(c.encerrados.length, "projeto encerrado", "projetos encerrados")} no ano`
-                : "Nenhum projeto encerrado no ano"}
+                ? `dias corridos em média · ${plural(c.encerrados.length, "projeto encerrado", "projetos encerrados")} no período`
+                : "Nenhum projeto encerrado no período"}
               nota="Encerramento = tarefa de fechamento concluída ou projeto concluído no Asana.">
-              <Barras valores={c.s5Mes} fmt={dias} mesAtual={mesAtual} />
+              <Barras valores={c.s5Mes} fmt={dias} rotulos={rotulos} destaque={destaque} />
             </Indicador>
 
-            <Indicador codigo="S6" nome="Projetos parados hoje" valor={String(c.parados.length)} alerta={c.parados.length > 0}
+            <Indicador codigo="S6" nome="Projetos parados hoje" alerta={c.parados.length > 0}
+              valor={
+                <HoverCard openDelay={100} closeDelay={150}>
+                  <HoverCardTrigger asChild>
+                    <span className="cursor-help underline decoration-dotted decoration-2 underline-offset-4">{c.parados.length}</span>
+                  </HoverCardTrigger>
+                  <HoverCardContent align="start" className="w-96 p-0 font-sans tracking-normal">
+                    <p className="px-4 pt-3 pb-2 text-xs font-medium text-foreground">Projetos parados há mais de {LIMITE_PARADO} dias úteis</p>
+                    {c.parados.length === 0 ? (
+                      <p className="px-4 pb-3 text-xs text-muted-foreground">Nenhum projeto parado.</p>
+                    ) : (
+                      <ul className="max-h-72 overflow-y-auto border-t border-border">
+                        {c.parados.map((p) => (
+                          <li key={p.projeto_gid} className="px-4 py-2 border-b border-border last:border-0">
+                            {p.url ? (
+                              <a href={p.url} target="_blank" rel="noreferrer" className="text-xs text-foreground hover:underline">{nome(p)}</a>
+                            ) : <span className="text-xs text-foreground">{nome(p)}</span>}
+                            <p className="text-[11px] text-muted-foreground font-sans font-normal">
+                              {p.du_sem_movimentacao} dias úteis · última tarefa em {fmtData(p.ultima_movimentacao_em)}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </HoverCardContent>
+                </HoverCard>
+              }
               detalhe={`em andamento, sem tarefa concluída há mais de ${LIMITE_PARADO} dias úteis`}
               nota={c.pausados.length
                 ? `${plural(c.pausados.length, "projeto marcado", "projetos marcados")} como "em espera" no Asana não entra${c.pausados.length === 1 ? "" : "m"} na conta.`
@@ -298,8 +388,8 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
               ].join(" · ")}
             />
             <Lista<Documento>
-              titulo={`Minutas sem esqueleto validado em ${ano}`}
-              vazio="Todas as minutas do ano tiveram esqueleto validado."
+              titulo={`Minutas sem esqueleto validado · ${fmtDataCompleta(de)} a ${fmtDataCompleta(ate)}`}
+              vazio="Todas as minutas do período tiveram esqueleto validado."
               itens={c.semEsqueleto}
               chave={(d) => d.id}
               rotulo={(d) => `${d.documento} · ${d.projeto_nome ?? ""}`}

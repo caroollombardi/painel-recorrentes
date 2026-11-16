@@ -32,7 +32,7 @@ export interface SocProjeto {
   completed?: boolean;
   completed_at?: string | null;
   permalink_url?: string;
-  current_status_update?: { status_type?: string | null } | null;
+  current_status_update?: { status_type?: string | null; created_at?: string | null } | null;
 }
 
 export type TipoDocumento =
@@ -143,7 +143,11 @@ export function marcosDoProjeto(p: SocProjeto, todas: SocTask[], hoje = dataLoca
   const entregas = feitas.filter(isEntrega);
   const encerramento = minData(feitas.filter(isEncerramento).map(concluidaEm));
   const projetoConcluido = p.completed ? dataLocal(p.completed_at) : null;
-  const encerrado_em = encerramento ?? projetoConcluido;
+  // Status "Concluído" no Asana também encerra o projeto (data do status; sem ela, a última tarefa concluída).
+  const statusConcluido = p.current_status_update?.status_type === "complete"
+    ? (dataLocal(p.current_status_update.created_at) ?? maxData(feitas.map(concluidaEm)) ?? dataLocal(p.created_at))
+    : null;
+  const encerrado_em = encerramento ?? projetoConcluido ?? statusConcluido;
   const fups = tarefas.filter(isFup);
 
   // Documentos e esqueleto
