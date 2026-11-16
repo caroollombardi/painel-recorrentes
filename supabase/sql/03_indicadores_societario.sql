@@ -71,3 +71,13 @@ select
        then dias_uteis_entre(ultima_movimentacao_em, current_date) end      as du_sem_movimentacao
 from societario_projetos p
 where p.no_fluxo;
+
+-- Hora da última atualização de cada área (mostrada no painel)
+create table if not exists indicadores_sincronizacao (
+  area          text primary key,
+  atualizado_em timestamptz,
+  pendentes     int default 0
+);
+alter table indicadores_sincronizacao enable row level security;
+drop policy if exists "indicadores_sincronizacao leitura" on indicadores_sincronizacao;
+create policy "indicadores_sincronizacao leitura" on indicadores_sincronizacao for select to authenticated using (true);

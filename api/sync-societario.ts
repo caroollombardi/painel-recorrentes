@@ -219,6 +219,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const pendentes = fila.length;
+
+    // 6. Registra a hora desta atualização (aparece no painel)
+    await gravar(SUPA_URL!, SUPA_SECRET!, "indicadores_sincronizacao",
+      [{ area: "societario", atualizado_em: new Date().toISOString(), pendentes }], "area");
     return res.status(200).json({
       ok: true, desde, candidatos: candidatos.length, atualizados: lidos.length,
       pendentes, semMudanca: candidatos.length - totalFila,
