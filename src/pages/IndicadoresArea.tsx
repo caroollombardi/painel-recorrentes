@@ -2,26 +2,41 @@ import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { IndicadoresContratos } from "@/components/indicadores/IndicadoresContratos";
+import { IndicadoresSocietario } from "@/components/indicadores/IndicadoresSocietario";
+
+type Area = "contratos" | "societario";
+
+const SYNC: Record<Area, string> = {
+  contratos: "/api/sync-contratos",
+  societario: "/api/sync-societario",
+};
 
 export default function IndicadoresArea() {
   const { toast } = useToast();
+  const [area, setArea] = useState<Area>("contratos");
   const [sincronizando, setSincronizando] = useState(false);
   const [versao, setVersao] = useState(0);
 
-  // Puxa do Asana na hora (o mesmo que o cron faz todo dia às 6h).
+  // Puxa do Asana na hora a área aberta (o mesmo que o cron faz todo dia às 6h).
   const atualizar = async () => {
     setSincronizando(true);
     try {
       const { data } = await supabase.auth.getSession();
-      const r = await fetch("/api/sync-contratos", {
+      const r = await fetch(SYNC[area], {
         headers: { Authorization: `Bearer ${data.session?.access_token ?? ""}` },
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.erro || `Erro ${r.status}`);
-      toast({ title: "Indicadores atualizados", description: `${j.tarefas} tarefas de ${j.projetos} projetos lidas do Asana.` });
+      toast({
+        title: "Indicadores atualizados",
+        description: area === "contratos"
+          ? `${j.tarefas} tarefas de ${j.projetos} projetos lidas do Asana.`
+          : `${j.projetos} projetos e ${j.documentos} documentos lidos do Asana.`,
+      });
       setVersao((v) => v + 1);
     } catch (e) {
       toast({ title: "Não foi possível atualizar", description: (e as Error).message, variant: "destructive" });
@@ -43,7 +58,18 @@ export default function IndicadoresArea() {
             {sincronizando ? "Atualizando…" : "Atualizar do Asana"}
           </Button>
         </div>
-        <IndicadoresContratos versao={versao} />
+        <Tabs value={area} onValueChange={(v) => setArea(v as Area)}>
+          <TabsList>
+            <TabsTrigger value="contratos">Contratos</TabsTrigger>
+            <TabsTrigger value="societario">Societário</TabsTrigger>
+          </TabsList>
+          <TabsContent value="contratos" className="mt-5">
+            <IndicadoresContratos versao={versao} />
+          </TabsContent>
+          <TabsContent value="societario" className="mt-5">
+            <IndicadoresSocietario versao={versao} />
+          </TabsContent>
+        </Tabs>
       </div>
     </AppShell>
   );

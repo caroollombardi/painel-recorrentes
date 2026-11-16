@@ -1,4 +1,18 @@
 {
-  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }],
-  "crons": [{ "path": "/api/sync-contratos", "schedule": "0 9 * * *" }]
+  "rewrites": [
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/sync-contratos",
+      "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/sync-societario",
+      "schedule": "10 9 * * *"
+    }
+  ]
 }
