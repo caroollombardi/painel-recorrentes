@@ -35,7 +35,9 @@ export default function IndicadoresArea() {
         title: "Indicadores atualizados",
         description: area === "contratos"
           ? `${j.tarefas} tarefas de ${j.projetos} projetos lidas do Asana.`
-          : `${j.projetos} projetos e ${j.documentos} documentos lidos do Asana.`,
+          : j.pendentes
+            ? `${j.atualizados} projetos atualizados. Faltam ${j.pendentes}: clique em "Atualizar do Asana" de novo para continuar.`
+            : `${j.atualizados} projetos atualizados, ${j.semMudanca} sem mudança desde a última leitura.`,
       });
       setVersao((v) => v + 1);
     } catch (e) {

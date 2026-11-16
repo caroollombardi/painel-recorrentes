@@ -11,8 +11,10 @@ import {
 //   · gids extras em ASANA_SOCIETARIO_PROJETOS (separados por vírgula).
 // Ficam de fora: projetos comerciais ("WSA - …"), backlog, mensais e ASANA_EXCLUIR_PROJETOS.
 // Os marcos de cada projeto saem de api/_lib/societario-core.ts.
-// Grava em public.societario_projetos e public.societario_documentos.
+// Grava em public.societario_projetos (inclusive quem não segue o fluxo, com no_fluxo = false) e public.societario_documentos.
 //
+// Leitura incremental: só relê no Asana o projeto que mudou depois da última leitura.
+// Se o tempo acabar, devolve "pendentes" e a próxima chamada continua de onde parou.
 // GET /api/sync-societario               → projetos mexidos nos últimos 400 dias
 // GET /api/sync-societario?desde=AAAA-MM-DD → carga histórica
 // =====================================================================
@@ -21,7 +23,8 @@ export const config = { maxDuration: 60 };
 
 const ASANA = "https://app.asana.com/api/1.0";
 const DIAS_PADRAO = 400;
-const PARALELO = 6;
+const PARALELO = 8;
+const ORCAMENTO_MS = 40_000;            // para antes do limite de 60 s da Vercel
 const TIME_SOCIETARIO = "1211438987886766";   // WSA - SOCIETÁRIO
 const TAG_SOCIETARIO = "1209784987429990";    // WSA - Societário
 
@@ -119,77 +122,108 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const desde = /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : new Date(Date.now() - DIAS_PADRAO * 864e5).toISOString().slice(0, 10);
     const excluir = e.ASANA_EXCLUIR_PROJETOS ? new RegExp(e.ASANA_EXCLUIR_PROJETOS, "i") : null;
 
-    // 1. Projetos candidatos
-    const doTime: SocProjeto[] = await paginado(`/teams/${TIME_SOCIETARIO}/projects`,
-      { archived: "false", opt_fields: OPT_PROJETO }, PAT!);
-    const projetos = new Map<string, SocProjeto & { modified_at?: string }>();
-    for (const p of doTime) projetos.set(p.gid, p);
+    const inicio = Date.now();
+    const tempoAcabando = () => Date.now() - inicio > ORCAMENTO_MS;
+    const supaHeaders = {
+      apikey: SUPA_SECRET!,
+      ...(SUPA_SECRET!.startsWith("sb_") ? {} : { Authorization: `Bearer ${SUPA_SECRET}` }),
+    };
 
-    const extras = new Set<string>([
+    // 1. Projetos candidatos (listas leves: sem tarefas)
+    const doTime: (SocProjeto & { modified_at?: string; archived?: boolean })[] =
+      await paginado(`/teams/${TIME_SOCIETARIO}/projects`, { archived: "false", opt_fields: OPT_PROJETO }, PAT!);
+    const projetos = new Map(doTime.map((p) => [p.gid, p]));
+
+    const extras = [...new Set<string>([
       ...(await projetosPelaTag(WS!, PAT!, desde)),
-      ...(e.ASANA_SOCIETARIO_PROJETOS || "").split(",").map((s) => s.trim()).filter(Boolean),
-    ]);
-    for (const gid of extras) {
-      if (projetos.has(gid)) continue;
-      const j = await asana(`/projects/${gid}`, { opt_fields: OPT_PROJETO }, PAT!);
-      projetos.set(gid, j.data);
-    }
+      ...(e.ASANA_SOCIETARIO_PROJETOS || "").split(",").map((x) => x.trim()).filter(Boolean),
+    ])].filter((gid) => !projetos.has(gid));
+    const filaExtras = [...extras];
+    await Promise.all(Array.from({ length: PARALELO }, async () => {
+      while (filaExtras.length) {
+        const gid = filaExtras.shift()!;
+        const j = await asana(`/projects/${gid}`, { opt_fields: OPT_PROJETO }, PAT!);
+        projetos.set(gid, j.data);
+      }
+    }));
 
-    const fila = [...projetos.values()].filter((p: any) =>
+    const candidatos = [...projetos.values()].filter((p) =>
       !p.archived
       && !RE_FORA_DO_FLUXO.test(p.name || "")
       && !excluir?.test(p.name || "")
       && (p.modified_at ?? p.created_at) >= desde);
+    const gidsCandidatos = new Set(candidatos.map((p) => p.gid));
 
-    // 2. Tarefas de cada projeto → marcos
+    // 2. O que já está gravado: só relê projeto que mudou no Asana depois da última leitura
+    const r0 = await fetch(`${SUPA_URL}/rest/v1/societario_projetos?select=projeto_gid,sincronizado_em`, { headers: supaHeaders });
+    if (!r0.ok) throw new Error(`Supabase leitura: ${r0.status} ${await r0.text()}`);
+    const lidoEm = new Map<string, string>((await r0.json()).map((x: any) => [x.projeto_gid, x.sincronizado_em]));
+    const fila = candidatos
+      .filter((p) => !lidoEm.has(p.gid) || (p.modified_at ?? p.created_at) > lidoEm.get(p.gid)!)
+      // os nunca lidos primeiro, depois os mexidos há mais tempo
+      .sort((x, y) => (lidoEm.get(x.gid) ?? "").localeCompare(lidoEm.get(y.gid) ?? ""));
+    const totalFila = fila.length;
+
+    // 3. Tarefas de cada projeto → marcos, até acabar o tempo
     const linhasProjeto: object[] = [];
     const linhasDocumento: object[] = [];
-    const agora = new Date().toISOString();
+    const lidos: string[] = [];
     await Promise.all(Array.from({ length: PARALELO }, async () => {
-      while (fila.length) {
+      while (fila.length && !tempoAcabando()) {
         const p = fila.shift()!;
         const tarefas: SocTask[] = await paginado(`/projects/${p.gid}/tasks`, { opt_fields: OPT_TAREFA }, PAT!);
         const m = marcosDoProjeto(p, tarefas);
-        // Só entra no indicador quem segue o fluxo: tem kickoff ou esqueleto registrado.
-        if (!m.kickoff_em && m.documentos.length === 0) continue;
         const { documentos, ...marcos } = m;
+        // Só entra no indicador quem segue o fluxo: tem kickoff ou esqueleto registrado.
+        const noFluxo = !!m.kickoff_em || documentos.length > 0;
+        lidos.push(p.gid);
         linhasProjeto.push({
           projeto_gid: p.gid,
           projeto_nome: p.name,
           url: p.permalink_url ?? null,
           ...marcos,
-          sincronizado_em: agora,
+          no_fluxo: noFluxo,
+          sincronizado_em: new Date().toISOString(),
         });
+        if (!noFluxo) continue;
         for (const d of documentos) {
           linhasDocumento.push({
             id: `${p.gid}:${d.documento}`,
             projeto_gid: p.gid,
             projeto_nome: p.name,
             ...d,
-            sincronizado_em: agora,
+            sincronizado_em: new Date().toISOString(),
           });
         }
       }
     }));
 
-    // 3. Grava no Supabase
+    // 4. Grava: documentos dos projetos relidos são substituídos
+    if (lidos.length) {
+      const rd = await fetch(`${SUPA_URL}/rest/v1/societario_documentos?projeto_gid=in.(${lidos.join(",")})`,
+        { method: "DELETE", headers: { ...supaHeaders, Prefer: "return=minimal" } });
+      if (!rd.ok) throw new Error(`Supabase documentos: ${rd.status} ${await rd.text()}`);
+    }
     await gravar(SUPA_URL!, SUPA_SECRET!, "societario_projetos", linhasProjeto, "projeto_gid");
     await gravar(SUPA_URL!, SUPA_SECRET!, "societario_documentos", linhasDocumento, "id");
 
-    // 4. Apaga o que não veio nesta leitura (projeto arquivado, mensal, excluído ou documento que sumiu)
-    for (const tabela of ["societario_documentos", "societario_projetos"]) {
-      const r = await fetch(`${SUPA_URL}/rest/v1/${tabela}?sincronizado_em=lt.${encodeURIComponent(agora)}`, {
-        method: "DELETE",
-        headers: {
-          apikey: SUPA_SECRET!,
-          ...(SUPA_SECRET!.startsWith("sb_") ? {} : { Authorization: `Bearer ${SUPA_SECRET}` }),
-          Prefer: "return=minimal",
-        },
-      });
-      if (!r.ok) throw new Error(`Supabase limpeza ${tabela}: ${r.status} ${await r.text()}`);
+    // 5. Apaga projetos que saíram da lista (arquivados, mensais, excluídos ou parados há mais de 400 dias)
+    const sairam = [...lidoEm.keys()].filter((gid) => !gidsCandidatos.has(gid));
+    for (let i = 0; i < sairam.length; i += 100) {
+      const lote = sairam.slice(i, i + 100).join(",");
+      for (const tabela of ["societario_documentos", "societario_projetos"]) {
+        const r = await fetch(`${SUPA_URL}/rest/v1/${tabela}?projeto_gid=in.(${lote})`,
+          { method: "DELETE", headers: { ...supaHeaders, Prefer: "return=minimal" } });
+        if (!r.ok) throw new Error(`Supabase limpeza ${tabela}: ${r.status} ${await r.text()}`);
+      }
     }
 
-    return res.status(200).json({ ok: true, desde, projetos: linhasProjeto.length, documentos: linhasDocumento.length });
+    const pendentes = fila.length;
+    return res.status(200).json({
+      ok: true, desde, candidatos: candidatos.length, atualizados: lidos.length,
+      pendentes, semMudanca: candidatos.length - totalFila,
+      projetos: linhasProjeto.length, documentos: linhasDocumento.length,
+    });
   } catch (err) {
     console.error("[sync-societario]", err);
     return res.status(500).json({ ok: false, erro: (err as Error).message });

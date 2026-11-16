@@ -26,8 +26,11 @@ create table if not exists societario_projetos (
   fups                   int  default 0,
   ultimo_fup_em          date,
   tarefas                int  default 0,
+  no_fluxo               boolean default true,
   sincronizado_em        timestamptz
 );
+
+alter table societario_projetos add column if not exists no_fluxo boolean default true;
 
 create table if not exists societario_documentos (
   id                     text primary key,      -- <projeto_gid>:<documento>
@@ -66,4 +69,5 @@ select
        then encerrado_em - kickoff_em end                                   as dc_kickoff_encerramento,
   case when not encerrado and ultima_movimentacao_em is not null
        then dias_uteis_entre(ultima_movimentacao_em, current_date) end      as du_sem_movimentacao
-from societario_projetos p;
+from societario_projetos p
+where p.no_fluxo;
