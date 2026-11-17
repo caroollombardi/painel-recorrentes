@@ -30,7 +30,7 @@ const TAG_SOCIETARIO = "1209784987429990";    // WSA - Societário
 
 const OPT_PROJETO = "name,created_at,modified_at,completed,completed_at,archived,permalink_url,current_status_update.status_type,current_status_update.created_at";
 const OPT_TAREFA = [
-  "name", "created_at", "completed", "completed_at", "due_on", "permalink_url",
+  "name", "created_at", "completed", "completed_at", "due_on", "start_on", "permalink_url",
   "tags.name", "memberships.section.name", "memberships.section.gid", "memberships.project.gid",
 ].join(",");
 
@@ -155,9 +155,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const gidsCandidatos = new Set(candidatos.map((p) => p.gid));
 
     // 2. O que já está gravado: só relê projeto que mudou no Asana depois da última leitura
-    const r0 = await fetch(`${SUPA_URL}/rest/v1/societario_projetos?select=projeto_gid,sincronizado_em`, { headers: supaHeaders });
+    const r0 = await fetch(`${SUPA_URL}/rest/v1/societario_projetos?select=projeto_gid,sincronizado_em,com_quem`, { headers: supaHeaders });
     if (!r0.ok) throw new Error(`Supabase leitura: ${r0.status} ${await r0.text()}`);
-    const lidoEm = new Map<string, string>((await r0.json()).map((x: any) => [x.projeto_gid, x.sincronizado_em]));
+    const gravados: any[] = await r0.json();
+    // Linha sem "com_quem" foi gravada antes desse cálculo existir: relê para preencher.
+    const lidoEm = new Map<string, string>(gravados.map((x) => [x.projeto_gid, x.com_quem ? x.sincronizado_em : ""]));
     const fila = candidatos
       .filter((p) => !lidoEm.has(p.gid) || (p.modified_at ?? p.created_at) > lidoEm.get(p.gid)!)
       // os nunca lidos primeiro, depois os mexidos há mais tempo

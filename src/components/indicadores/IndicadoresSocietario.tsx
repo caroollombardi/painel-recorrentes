@@ -16,7 +16,9 @@ import { Input } from "@/components/ui/input";
 
 const META_KICKOFF = 5;       // dias úteis da abertura do projeto ao kickoff
 const META_CRONOGRAMA = 2;    // dias úteis do kickoff ao cronograma macro
-const LIMITE_PARADO = 10;     // dias úteis sem movimentação
+const LIMITE_PARADO = 10;     // dias úteis sem movimentação (ou esperando o cliente)
+const LIMITE_SOCIO = 20;      // dias úteis esperando o cliente para levar ao sócio
+const FUPS_SOCIO = 3;         // FUPs sem resposta para levar ao sócio
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
 interface Projeto {
@@ -41,6 +43,12 @@ interface Projeto {
   du_kickoff_primeira_entrega: number | null;
   dc_kickoff_encerramento: number | null;
   du_sem_movimentacao: number | null;
+  com_quem: "cliente" | "wsa" | null;
+  origem_com_quem: "marcador" | "regra" | null;
+  aguardando_desde: string | null;
+  fups_na_espera: number | null;
+  dias_espera_cliente: number | null;
+  du_aguardando_cliente: number | null;
 }
 
 interface Documento {
@@ -92,6 +100,49 @@ function periodoDoPreset(preset: Preset, hoje: Date): { de: string; ate: string 
   return null;
 }
 const nome = (p: { projeto_nome: string | null }) => p.projeto_nome ?? "Projeto sem nome";
+
+// Dias parado: esperando o cliente conta desde que a bola foi para ele; com o WSA, desde a última tarefa concluída.
+const diasParado = (p: Projeto) => (p.com_quem === "cliente" ? p.du_aguardando_cliente : p.du_sem_movimentacao) ?? 0;
+
+function acao(p: Projeto): string {
+  if (p.com_quem !== "cliente") return "cobrar o time";
+  if (diasParado(p) > LIMITE_SOCIO || (p.fups_na_espera ?? 0) >= FUPS_SOCIO) return "levar ao sócio";
+  return "cobrar o cliente";
+}
+
+function resumoParado(p: Projeto): string {
+  if (p.com_quem === "cliente") {
+    return [
+      `aguardando cliente há ${diasParado(p)} dias úteis (desde ${fmtData(p.aguardando_desde)})`,
+      p.fups_na_espera ? plural(p.fups_na_espera, "FUP", "FUPs") : "nenhum FUP",
+      p.origem_com_quem === "marcador" ? "marcado no Asana" : null,
+      `→ ${acao(p)}`,
+    ].filter(Boolean).join(" · ");
+  }
+  return `com o WSA · ${diasParado(p)} dias úteis sem tarefa concluída (última em ${fmtData(p.ultima_movimentacao_em)}) · → ${acao(p)}`;
+}
+
+function ListaHover({ titulo, itens }: { titulo: string; itens: Projeto[] }) {
+  return (
+    <HoverCardContent align="start" className="w-[26rem] p-0 font-sans tracking-normal">
+      <p className="px-4 pt-3 pb-2 text-xs font-medium text-foreground">{titulo}</p>
+      {itens.length === 0 ? (
+        <p className="px-4 pb-3 text-xs text-muted-foreground">Nenhum projeto.</p>
+      ) : (
+        <ul className="max-h-72 overflow-y-auto border-t border-border">
+          {itens.map((p) => (
+            <li key={p.projeto_gid} className="px-4 py-2 border-b border-border last:border-0 leading-snug">
+              {p.url ? (
+                <a href={p.url} target="_blank" rel="noreferrer" className="text-xs text-foreground hover:underline">{nome(p)}</a>
+              ) : <span className="text-xs text-foreground">{nome(p)}</span>}
+              <p className="text-[11px] leading-snug text-muted-foreground font-normal mt-0.5">{resumoParado(p)}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </HoverCardContent>
+  );
+}
 
 function Barras({ valores, fmt, max, rotulos, destaque }: {
   valores: (number | null)[]; fmt: (v: number) => string; max?: number; rotulos: string[]; destaque: number;
@@ -226,13 +277,20 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
     const docs = documentos.filter((d) => d.exigido && noPeriodo(d.produzido_em));
     const comCronograma = comKickoff.filter((p) => p.du_kickoff_cronograma != null);
     const parados = projetos
-      .filter((p) => !p.encerrado && p.kickoff_em && (p.du_sem_movimentacao ?? 0) > LIMITE_PARADO)
-      .sort((a, b) => (b.du_sem_movimentacao ?? 0) - (a.du_sem_movimentacao ?? 0));
+      .filter((p) => !p.encerrado && p.kickoff_em && diasParado(p) > LIMITE_PARADO)
+      .sort((a, b) => diasParado(b) - diasParado(a));
     const pctEsq = (xs: Documento[]) => (xs.length ? (100 * xs.filter((d) => d.esqueleto_validado).length) / xs.length : null);
     return {
       comKickoff, comEntrega, encerrados, docs, comCronograma,
       parados: parados.filter((p) => !p.pausado),
+      paradosCliente: parados.filter((p) => !p.pausado && p.com_quem === "cliente"),
+      paradosWsa: parados.filter((p) => !p.pausado && p.com_quem !== "cliente"),
       pausados: parados.filter((p) => p.pausado),
+      esperaPct: (() => {
+        const total = encerrados.reduce((s, p) => s + (p.dc_kickoff_encerramento ?? 0), 0);
+        const espera = encerrados.reduce((s, p) => s + (p.dias_espera_cliente ?? 0), 0);
+        return total > 0 && espera > 0 ? (100 * espera) / total : null;
+      })(),
       s1: media(comKickoff.map((p) => p.du_abertura_kickoff)),
       s1Meta: comKickoff.filter((p) => (p.du_abertura_kickoff ?? 99) <= META_KICKOFF).length,
       s1Mes: porMes(comKickoff, (p) => p.kickoff_em, (xs) => media(xs.map((p) => p.du_abertura_kickoff))),
@@ -336,41 +394,43 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
               detalhe={c.encerrados.length
                 ? `dias corridos em média · ${plural(c.encerrados.length, "projeto encerrado", "projetos encerrados")} no período`
                 : "Nenhum projeto encerrado no período"}
-              nota="Encerramento = tarefa de fechamento concluída ou projeto concluído no Asana.">
+              nota={[
+                "Encerramento = tarefa de fechamento concluída ou projeto concluído no Asana.",
+                c.esperaPct != null ? `${pct(c.esperaPct)} desse tempo foi esperando o cliente (tarefas "Aguardando cliente").` : null,
+              ].filter(Boolean).join(" ")}>
               <Barras valores={c.s5Mes} fmt={dias} rotulos={rotulos} destaque={destaque} />
             </Indicador>
 
             <Indicador codigo="S6" nome="Projetos parados hoje" alerta={c.parados.length > 0}
               valor={
-                <HoverCard openDelay={100} closeDelay={150}>
-                  <HoverCardTrigger asChild>
-                    <span className="cursor-help underline decoration-dotted decoration-2 underline-offset-4">{c.parados.length}</span>
-                  </HoverCardTrigger>
-                  <HoverCardContent align="start" className="w-96 p-0 font-sans tracking-normal">
-                    <p className="px-4 pt-3 pb-2 text-xs font-medium text-foreground">Projetos parados há mais de {LIMITE_PARADO} dias úteis</p>
-                    {c.parados.length === 0 ? (
-                      <p className="px-4 pb-3 text-xs text-muted-foreground">Nenhum projeto parado.</p>
-                    ) : (
-                      <ul className="max-h-72 overflow-y-auto border-t border-border">
-                        {c.parados.map((p) => (
-                          <li key={p.projeto_gid} className="px-4 py-2 border-b border-border last:border-0">
-                            {p.url ? (
-                              <a href={p.url} target="_blank" rel="noreferrer" className="text-xs text-foreground hover:underline">{nome(p)}</a>
-                            ) : <span className="text-xs text-foreground">{nome(p)}</span>}
-                            <p className="text-[11px] text-muted-foreground font-sans font-normal">
-                              {p.du_sem_movimentacao} dias úteis · última tarefa em {fmtData(p.ultima_movimentacao_em)}
-                            </p>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </HoverCardContent>
-                </HoverCard>
+                <div className="flex items-end gap-6">
+                  <HoverCard openDelay={100} closeDelay={150}>
+                    <HoverCardTrigger asChild>
+                      <div className="cursor-help">
+                        <span className="underline decoration-dotted decoration-2 underline-offset-4">{c.paradosCliente.length}</span>
+                        <span className="block text-xs font-sans font-normal tracking-normal text-muted-foreground mt-1.5">aguardando cliente</span>
+                      </div>
+                    </HoverCardTrigger>
+                    <ListaHover titulo={`Aguardando o cliente há mais de ${LIMITE_PARADO} dias úteis`} itens={c.paradosCliente} />
+                  </HoverCard>
+                  <HoverCard openDelay={100} closeDelay={150}>
+                    <HoverCardTrigger asChild>
+                      <div className="cursor-help">
+                        <span className="underline decoration-dotted decoration-2 underline-offset-4">{c.paradosWsa.length}</span>
+                        <span className="block text-xs font-sans font-normal tracking-normal text-muted-foreground mt-1.5">com o WSA</span>
+                      </div>
+                    </HoverCardTrigger>
+                    <ListaHover titulo={`Com o WSA, sem tarefa concluída há mais de ${LIMITE_PARADO} dias úteis`} itens={c.paradosWsa} />
+                  </HoverCard>
+                </div>
               }
-              detalhe={`em andamento, sem tarefa concluída há mais de ${LIMITE_PARADO} dias úteis`}
-              nota={c.pausados.length
-                ? `${plural(c.pausados.length, "projeto marcado", "projetos marcados")} como "em espera" no Asana não entra${c.pausados.length === 1 ? "" : "m"} na conta.`
-                : "Projeto pausado pelo cliente: marque o status \"Em espera\" no Asana para separá-lo."} />
+              detalhe={`em andamento, parados há mais de ${LIMITE_PARADO} dias úteis`}
+              nota={[
+                "Aguardando cliente: a última tarefa foi entrega, FUP, pedido de documentos ou envio para assinatura, ou há uma tarefa \"Aguardando cliente\" aberta no projeto.",
+                c.pausados.length
+                  ? `${plural(c.pausados.length, "projeto marcado", "projetos marcados")} como "em espera" no Asana não entra${c.pausados.length === 1 ? "" : "m"} na conta.`
+                  : null,
+              ].filter(Boolean).join(" ")} />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -381,11 +441,7 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
               chave={(p) => p.projeto_gid}
               rotulo={nome}
               url={(p) => p.url}
-              detalhe={(p) => [
-                p.pausado ? "em espera" : `${p.du_sem_movimentacao} dias úteis sem movimentação`,
-                `última tarefa concluída em ${fmtData(p.ultima_movimentacao_em)}`,
-                p.fups ? `${plural(p.fups, "FUP", "FUPs")}, último em ${fmtData(p.ultimo_fup_em)}` : "nenhum FUP",
-              ].join(" · ")}
+              detalhe={(p) => (p.pausado ? `em espera no Asana · ${resumoParado(p)}` : resumoParado(p))}
             />
             <Lista<Documento>
               titulo={`Minutas sem esqueleto validado · ${fmtDataCompleta(de)} a ${fmtDataCompleta(ate)}`}
@@ -409,7 +465,7 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
                 <table className="w-full text-xs">
                   <thead className="text-muted-foreground">
                     <tr className="text-left">
-                      {["Projeto", "Abertura", "Kickoff", "Cronograma", "1ª entrega", "Assinatura", "Encerramento", "Sem movimentação"].map((h) => (
+                      {["Projeto", "Abertura", "Kickoff", "Cronograma", "1ª entrega", "Assinatura", "Encerramento", "Com quem", "Parado"].map((h) => (
                         <th key={h} className="px-3 py-2 font-medium whitespace-nowrap">{h}</th>
                       ))}
                     </tr>
@@ -426,8 +482,11 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
                         <td className="px-3 py-2 tabular-nums">{fmtData(p.primeira_entrega_em)}</td>
                         <td className="px-3 py-2 tabular-nums">{fmtData(p.assinatura_em)}</td>
                         <td className="px-3 py-2 tabular-nums">{fmtData(p.encerrado_em)}</td>
+                        <td className="px-3 py-2">
+                          {p.encerrado ? "—" : p.pausado ? "em espera" : p.com_quem === "cliente" ? "Cliente" : "WSA"}
+                        </td>
                         <td className="px-3 py-2 tabular-nums">
-                          {p.encerrado ? "—" : p.pausado ? "em espera" : `${p.du_sem_movimentacao ?? "—"} d úteis`}
+                          {p.encerrado ? "—" : `${diasParado(p)} d úteis`}
                         </td>
                       </tr>
                     ))}

@@ -5,7 +5,7 @@ import {
 
 // Casos montados a partir de projetos reais do Asana (nov/2026).
 let n = 0;
-function t(name: string, opts: { feito?: string; prazo?: string; secao?: string; tags?: string[] } = {}): SocTask {
+function t(name: string, opts: { feito?: string; prazo?: string; secao?: string; tags?: string[]; inicio?: string } = {}): SocTask {
   n += 1;
   return {
     gid: String(n),
@@ -14,6 +14,7 @@ function t(name: string, opts: { feito?: string; prazo?: string; secao?: string;
     completed: !!opts.feito,
     completed_at: opts.feito ? `${opts.feito}T15:00:00Z` : null,
     due_on: opts.prazo ?? null,
+    start_on: opts.inicio ?? null,
     tags: (opts.tags ?? []).map((name) => ({ name })),
     memberships: opts.secao ? [{ section: { gid: opts.secao, name: opts.secao } }] : [],
   };
@@ -149,5 +150,44 @@ describe("status Concluído no Asana", () => {
     const m = marcosDoProjeto(p, [t("Kickoff", { feito: "2026-01-12", prazo: "2026-01-12" })], HOJE);
     expect(m.encerrado).toBe(true);
     expect(m.encerrado_em).toBe("2026-03-20");
+  });
+});
+
+describe("com quem está a bola", () => {
+  const base = [
+    t("Kickoff", { feito: "2026-05-26", prazo: "2026-05-26" }),
+    t("Revisar ACS + Entrega", { feito: "2026-08-25" }),
+    t("FUP projeto", { feito: "2026-08-31" }),
+    t("FUP projeto", { feito: "2026-10-08" }),
+  ];
+  it("pela regra: última foi FUP → cliente, desde a entrega", () => {
+    const m = marcosDoProjeto(projeto("2026-05-26"), base, HOJE);
+    expect(m.com_quem).toBe("cliente");
+    expect(m.origem_com_quem).toBe("regra");
+    expect(m.aguardando_desde).toBe("2026-08-25");
+    expect(m.fups_na_espera).toBe(2);
+  });
+  it("marcador aberto manda, e conta os dias de espera", () => {
+    const m = marcosDoProjeto(projeto("2026-05-26"),
+      [...base, t("Aguardando cliente · validação dos acordos", { inicio: "2026-08-25", prazo: "2026-11-17" })], HOJE);
+    expect(m.com_quem).toBe("cliente");
+    expect(m.origem_com_quem).toBe("marcador");
+    expect(m.dias_espera_cliente).toBe(83);
+  });
+  it("tarefa do time vencida → WSA", () => {
+    const m = marcosDoProjeto(projeto("2026-10-27"), [
+      t("Kickoff", { feito: "2026-10-28", prazo: "2026-10-28" }),
+      t("Reunião de alinhamento com cliente e entrega do documento", { feito: "2026-11-05" }),
+      t("Ajuste no documento + envio ao cliente", { prazo: "2026-11-16" }),
+    ], "2026-11-17");
+    expect(m.com_quem).toBe("wsa");
+  });
+  it("última tarefa interna → WSA", () => {
+    const m = marcosDoProjeto(projeto("2026-10-27"), [
+      t("Kickoff", { feito: "2026-10-28", prazo: "2026-10-28" }),
+      t("Elaboração da ACS", { feito: "2026-11-06" }),
+    ], HOJE);
+    expect(m.com_quem).toBe("wsa");
+    expect(m.aguardando_desde).toBeNull();
   });
 });

@@ -32,6 +32,13 @@ create table if not exists societario_projetos (
 
 alter table societario_projetos add column if not exists no_fluxo boolean default true;
 
+-- Com quem está a bola (cliente / WSA)
+alter table societario_projetos add column if not exists com_quem            text;
+alter table societario_projetos add column if not exists origem_com_quem     text;
+alter table societario_projetos add column if not exists aguardando_desde    date;
+alter table societario_projetos add column if not exists fups_na_espera      int default 0;
+alter table societario_projetos add column if not exists dias_espera_cliente int default 0;
+
 create table if not exists societario_documentos (
   id                     text primary key,      -- <projeto_gid>:<documento>
   projeto_gid            text not null,
@@ -68,7 +75,9 @@ select
   case when kickoff_em is not null and encerrado_em is not null
        then encerrado_em - kickoff_em end                                   as dc_kickoff_encerramento,
   case when not encerrado and ultima_movimentacao_em is not null
-       then dias_uteis_entre(ultima_movimentacao_em, current_date) end      as du_sem_movimentacao
+       then dias_uteis_entre(ultima_movimentacao_em, current_date) end      as du_sem_movimentacao,
+  case when not encerrado and com_quem = 'cliente' and aguardando_desde is not null
+       then dias_uteis_entre(aguardando_desde, current_date) end            as du_aguardando_cliente
 from societario_projetos p
 where p.no_fluxo;
 

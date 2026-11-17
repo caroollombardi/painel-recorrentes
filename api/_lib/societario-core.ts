@@ -11,6 +11,14 @@
 //   Encerramento ....... tarefa com "fechamento" / "encerramento" concluída, ou projeto concluído
 //   FUP ................ tarefa que começa com "FUP" ou tag "WSA - FUP"
 //   Esqueleto validado . tarefa com "esqueleto" + "validação"/"validar"/"revisão", concluída
+//   Aguardando cliente . tarefa que começa com "Aguardando cliente" (marcador): aberta = a bola está com
+//                        o cliente desde a data de início; concluída = o cliente respondeu
+//
+// Com quem está o projeto (com_quem):
+//   1. tarefa "Aguardando cliente" aberta → cliente (origem "marcador");
+//   2. tarefa do time em aberto e vencida → WSA (origem "regra");
+//   3. última tarefa concluída foi entrega, FUP, pedido de documentos, cronograma ou envio para
+//      assinatura → cliente; qualquer outra → WSA (origem "regra").
 // Quando o time criar os marcos com esses nomes, tudo continua funcionando.
 
 export interface SocTask {
@@ -20,6 +28,7 @@ export interface SocTask {
   completed?: boolean;
   completed_at?: string | null;
   due_on?: string | null;
+  start_on?: string | null;
   permalink_url?: string;
   tags?: { name: string }[];
   memberships?: { section?: { gid?: string; name?: string } | null; project?: { gid: string } | null }[];
@@ -78,6 +87,10 @@ export const isEntrega = (t: SocTask) => {
 };
 export const isAssinatura = (t: SocTask) => /(assinatura|clicksign)/.test(norm(t.name));
 export const isEncerramento = (t: SocTask) => /(fechamento|encerramento)/.test(norm(t.name));
+export const isAguardandoCliente = (t: SocTask) => /^\s*aguardando cliente/.test(norm(t.name));
+const isEnvioAoCliente = (t: SocTask) =>
+  isEntrega(t) || isFup(t) || isCronograma(t) || isAssinatura(t)
+  || /(solicita|pedir|pedido de) (de )?documentos|solicitacao de documentos/.test(norm(t.name));
 export const isFup = (t: SocTask) => /^\s*fup\b/.test(norm(t.name)) || tags(t).includes("wsa - fup");
 
 // Documento societário a que a tarefa se refere (pelo nome da tarefa e, se não der, pela seção).
@@ -128,6 +141,11 @@ export interface MarcosProjeto {
   fups: number;
   ultimo_fup_em: string | null;
   tarefas: number;
+  com_quem: "cliente" | "wsa";
+  origem_com_quem: "marcador" | "regra";
+  aguardando_desde: string | null;     // desde quando a bola está com o cliente
+  fups_na_espera: number;              // FUPs desde que a bola foi para o cliente
+  dias_espera_cliente: number;         // dias corridos já passados esperando o cliente (marcadores)
   documentos: DocumentoSocietario[];
 }
 
@@ -183,6 +201,36 @@ export function marcosDoProjeto(p: SocProjeto, todas: SocTask[], hoje = dataLoca
     url: v.url,
   }));
 
+  // Com quem está a bola
+  const marcadores = tarefas.filter(isAguardandoCliente);
+  const inicioMarcador = (t: SocTask) => t.start_on ?? dataLocal(t.created_at)!;
+  const marcadorAberto = marcadores.filter((t) => !t.completed).sort((a, b) => inicioMarcador(a).localeCompare(inicioMarcador(b)))[0];
+  const dias_espera_cliente = marcadores.reduce((soma, t) => {
+    const fim = t.completed ? concluidaEm(t) ?? hoje : hoje;
+    return soma + Math.max(0, diasCorridos(inicioMarcador(t), fim));
+  }, 0);
+  const vencidaDoTime = tarefas.some((t) => !t.completed && t.due_on && t.due_on < hoje
+    && !isFup(t) && !isAguardandoCliente(t) && !isEncerramento(t));
+  const ultima = [...feitas].filter((t) => !isAguardandoCliente(t))
+    .sort((a, b) => (a.completed_at ?? "").localeCompare(b.completed_at ?? "")).slice(-1)[0];
+  let com_quem: "cliente" | "wsa" = "wsa";
+  let origem_com_quem: "marcador" | "regra" = "regra";
+  let aguardando_desde: string | null = null;
+  if (marcadorAberto) {
+    com_quem = "cliente"; origem_com_quem = "marcador"; aguardando_desde = inicioMarcador(marcadorAberto);
+  } else if (!vencidaDoTime && ultima && isEnvioAoCliente(ultima)) {
+    com_quem = "cliente";
+    // a espera começa no primeiro envio ao cliente depois da última tarefa interna
+    const ordenadas = [...feitas].filter((t) => !isAguardandoCliente(t))
+      .sort((a, b) => (a.completed_at ?? "").localeCompare(b.completed_at ?? ""));
+    let i = ordenadas.length - 1;
+    while (i > 0 && isEnvioAoCliente(ordenadas[i - 1])) i--;
+    aguardando_desde = concluidaEm(ordenadas[i]);
+  }
+  const fups_na_espera = com_quem === "cliente" && aguardando_desde
+    ? fups.filter((t) => t.completed && (concluidaEm(t) ?? "") >= aguardando_desde!).length
+    : 0;
+
   return {
     aberto_em: dataLocal(p.created_at)!,
     kickoff_em,
@@ -198,6 +246,11 @@ export function marcosDoProjeto(p: SocProjeto, todas: SocTask[], hoje = dataLoca
     fups: fups.length,
     ultimo_fup_em: maxData(fups.filter((t) => t.completed).map(concluidaEm)),
     tarefas: tarefas.length,
+    com_quem,
+    origem_com_quem,
+    aguardando_desde,
+    fups_na_espera,
+    dias_espera_cliente,
     documentos,
   };
 }
