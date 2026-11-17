@@ -7,6 +7,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 interface CreditUsageBarProps {
   creditUsage: CreditUsage;
   compact?: boolean;
+  /** % do crédito já provisionado (tarefas abertas no mês). Aparece como trecho claro na barra. */
+  provisionPercent?: number;
 }
 
 function formatCurrency(value: number): string {
@@ -16,7 +18,7 @@ function formatCurrency(value: number): string {
   }).format(value);
 }
 
-export function CreditUsageBar({ creditUsage, compact = false }: CreditUsageBarProps) {
+export function CreditUsageBar({ creditUsage, compact = false, provisionPercent }: CreditUsageBarProps) {
   const { percentualUsado, analysis } = creditUsage;
   
   const getBarColor = () => {
@@ -37,6 +39,10 @@ export function CreditUsageBar({ creditUsage, compact = false }: CreditUsageBarP
   const styles = getRiskStyles(riskLevel);
 
   if (compact) {
+    const temProvisao = provisionPercent !== undefined && provisionPercent > 0;
+    const totalPrevisto = percentualUsado + (provisionPercent ?? 0);
+    const largConsumido = Math.min(percentualUsado, 100);
+    const largProvisao = Math.max(Math.min(totalPrevisto, 100) - largConsumido, 0);
     const tooltipContent = analysis ? (
       <div className="space-y-1 text-xs">
         <div className="font-semibold flex items-center gap-1">
@@ -53,10 +59,15 @@ export function CreditUsageBar({ creditUsage, compact = false }: CreditUsageBarP
             </div>
             {analysis.projectedEndOfMonth > 0 && (
               <div className="pt-1 border-t border-border/50">
-                Projeção: {analysis.projectedEndOfMonth.toFixed(0)}%
+                Projeção pelo ritmo: {analysis.projectedEndOfMonth.toFixed(0)}%
               </div>
             )}
           </>
+        )}
+        {temProvisao && (
+          <div className="pt-1 border-t border-border/50">
+            Consumido + provisionado: {totalPrevisto.toFixed(0)}%
+          </div>
         )}
       </div>
     ) : (
@@ -68,15 +79,28 @@ export function CreditUsageBar({ creditUsage, compact = false }: CreditUsageBarP
         <Tooltip>
           <TooltipTrigger asChild>
             <div className="flex items-center gap-2 cursor-help">
-              <div className="w-20 h-2 bg-muted rounded-full overflow-hidden">
-                <div 
+              <div className="w-20 h-2 bg-muted rounded-full overflow-hidden flex">
+                <div
                   className={cn("h-full transition-all duration-500", getBarColor())}
-                  style={{ width: `${Math.min(percentualUsado, 100)}%` }}
+                  style={{ width: `${largConsumido}%` }}
                 />
+                {temProvisao && (
+                  <div
+                    className={cn("h-full opacity-40 transition-all duration-500", totalPrevisto >= 100 ? "bg-destructive" : getBarColor())}
+                    style={{ width: `${largProvisao}%` }}
+                  />
+                )}
               </div>
-              <span className={cn("text-xs font-medium w-12 text-right", getTextColor())}>
-                {percentualUsado.toFixed(0)}%
-              </span>
+              <div className="flex flex-col items-end leading-tight w-11">
+                <span className={cn("text-xs font-medium", getTextColor())}>
+                  {percentualUsado.toFixed(0)}%
+                </span>
+                {temProvisao && (
+                  <span className={cn("text-[10px]", totalPrevisto >= 100 ? "text-destructive" : "text-muted-foreground")}>
+                    → {totalPrevisto.toFixed(0)}%
+                  </span>
+                )}
+              </div>
               {analysis?.isAheadOfSchedule && analysis.consumptionRate > 1.2 && (
                 <TrendingUp className={cn("w-3 h-3", getTextColor())} />
               )}

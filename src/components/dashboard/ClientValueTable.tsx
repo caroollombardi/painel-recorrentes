@@ -38,7 +38,7 @@ function formatCurrency(value: number, show: boolean = true): string {
   }).format(value);
 }
 
-type SortKey = 'horas' | 'horasProv' | 'valorMedioHora' | 'valorConsumed' | 'valorProv' | 'saldoPrevisto';
+type SortKey = 'horas' | 'valorMedioHora' | 'valorConsumed' | 'saldoPrevisto';
 type SortDir = 'asc' | 'desc';
 
 function formatHours(h: number): string {
@@ -134,10 +134,6 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
         let aVal = 0, bVal = 0;
         if (sortKey === 'horas') {
           aVal = a.horasMensal; bVal = b.horasMensal;
-        } else if (sortKey === 'horasProv') {
-          aVal = a.horasProvisionadas ?? -1; bVal = b.horasProvisionadas ?? -1;
-        } else if (sortKey === 'valorProv') {
-          aVal = a.valorProvisionado ?? -1; bVal = b.valorProvisionado ?? -1;
         } else if (sortKey === 'saldoPrevisto') {
           aVal = getSaldoPrevisto(a) ?? Number.POSITIVE_INFINITY;
           bVal = getSaldoPrevisto(b) ?? Number.POSITIVE_INFINITY;
@@ -241,6 +237,8 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
           </TableCell>
           <TableCell className="font-medium text-foreground">
             <div className="flex items-center gap-2">
+            <div className="flex flex-col gap-0.5 min-w-0">
+            <div className="flex items-center gap-2">
               {client.creditUsage?.isCritical && (
                 <AlertCircle className="w-4 h-4 text-destructive flex-shrink-0" />
               )}
@@ -252,6 +250,11 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
                 client.creditUsage?.isWarning && !client.creditUsage?.isCritical && "text-warning-foreground font-semibold"
               )}>
                 {client.project}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-normal text-muted-foreground">
+                {client.lawyers.length} advogado{client.lawyers.length !== 1 ? 's' : ''}
               </span>
               {isAvulso && (
                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground border border-border">
@@ -274,9 +277,8 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
                   Alertas off
                 </span>
               )}
-              <span className="text-xs text-muted-foreground">
-                ({client.lawyers.length} advogado{client.lawyers.length !== 1 ? 's' : ''})
-              </span>
+            </div>
+            </div>
               {onAsanaClick && (
                 <button
                   onClick={(e) => { e.stopPropagation(); onAsanaClick(client.project); }}
@@ -288,16 +290,30 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
               )}
             </div>
           </TableCell>
-          <TableCell className="text-center">
+          <TableCell>
             {client.creditUsage ? (
-              <CreditUsageBar creditUsage={client.creditUsage} compact />
+              <div>
+              <CreditUsageBar
+                creditUsage={client.creditUsage}
+                compact
+                provisionPercent={
+                  hasProvision(client) && client.creditUsage.valorCredito > 0
+                    ? ((client.valorProvisionado ?? 0) / client.creditUsage.valorCredito) * 100
+                    : undefined
+                }
+              />
+              <span className="block text-[11px] text-muted-foreground mt-1 whitespace-nowrap">
+                crédito {formatCurrency(client.creditUsage.valorCredito, showValues)}
+              </span>
+              </div>
             ) : (
               <span className="text-xs text-muted-foreground">—</span>
             )}
           </TableCell>
           <TableCell className="text-right text-muted-foreground">
+            <div className="flex flex-col items-end leading-tight gap-0.5 whitespace-nowrap">
             <div className="flex items-center justify-end gap-1.5">
-              <span>{client.horasMensal.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h</span>
+              <span className="text-foreground">{formatHours(client.horasMensal)}</span>
               {(() => {
                 const prevHoras = clientVariations[client.project];
                 if (prevHoras != null && prevHoras > 0) {
@@ -313,23 +329,20 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
                 return null;
               })()}
             </div>
-          </TableCell>
-          <TableCell className="text-right text-muted-foreground">
-            {hasProvision(client) ? (
-              <div className="flex flex-col items-end leading-tight">
-                <span>{formatHours(client.horasProvisionadas ?? 0)}</span>
-                {(client.tarefasSemEstimativa ?? 0) > 0 && (
-                  <span
-                    className="text-[10px] text-warning-foreground"
-                    title="Tarefas abertas com prazo no mês sem horas estimadas no Asana — não entram na provisão"
-                  >
-                    {client.tarefasSemEstimativa} sem estimativa
-                  </span>
-                )}
-              </div>
-            ) : (
-              <span className="text-xs">—</span>
+            {hasProvision(client) && (client.horasProvisionadas ?? 0) > 0 && (
+              <span className="text-xs text-muted-foreground" title="Horas estimadas das tarefas abertas com prazo neste mês">
+                + {formatHours(client.horasProvisionadas ?? 0)} prev.
+              </span>
             )}
+            {(client.tarefasSemEstimativa ?? 0) > 0 && (
+              <span
+                className="text-[10px] text-warning-foreground"
+                title="Tarefas abertas com prazo no mês sem horas estimadas no Asana — não entram na provisão"
+              >
+                {client.tarefasSemEstimativa} sem estimativa
+              </span>
+            )}
+            </div>
           </TableCell>
           <TableCell className="text-center">
             {client.creditUsage && client.horasMensal > 0 ? (
@@ -373,18 +386,15 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
               <span className="text-xs text-muted-foreground">—</span>
             )}
           </TableCell>
-          <TableCell className="text-right text-muted-foreground">
-            {client.creditUsage
-              ? formatCurrency(client.creditUsage.valorCredito, showValues)
-              : <span className="text-xs">—</span>}
-          </TableCell>
-          <TableCell className="text-right font-semibold text-primary">
-            {formatCurrency(client.valorMensal, showValues)}
-          </TableCell>
-          <TableCell className="text-right text-muted-foreground">
-            {hasProvision(client)
-              ? formatCurrency(client.valorProvisionado ?? 0, showValues)
-              : <span className="text-xs">—</span>}
+          <TableCell className="text-right">
+            <div className="flex flex-col items-end leading-tight gap-0.5 whitespace-nowrap">
+              <span className="font-semibold text-primary">{formatCurrency(client.valorMensal, showValues)}</span>
+              {hasProvision(client) && (client.valorProvisionado ?? 0) > 0 && (
+                <span className="text-xs text-muted-foreground">
+                  + {formatCurrency(client.valorProvisionado ?? 0, showValues)} prev.
+                </span>
+              )}
+            </div>
           </TableCell>
           <TableCell className="text-right">
             {(() => {
@@ -396,14 +406,14 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
                 : 0;
               return (
                 <div
-                  className="flex flex-col items-end leading-tight"
+                  className="flex flex-col items-end leading-tight whitespace-nowrap"
                   title={`Total previsto no mês (consumido + provisionado): ${formatCurrency(client.valorMensal + (client.valorProvisionado ?? 0), showValues)}`}
                 >
                   <span className={cn("font-semibold", saldo < 0 ? "text-destructive" : "text-foreground")}>
                     {formatCurrency(saldo, showValues)}
                   </span>
                   <span className={cn("text-[10px]", pctPrevisto > 100 ? "text-destructive" : "text-muted-foreground")}>
-                    {pctPrevisto.toFixed(0)}% do crédito previsto
+                    {pctPrevisto.toFixed(0)}% do crédito
                   </span>
                 </div>
               );
@@ -436,9 +446,9 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
                   )}
                 </TableCell>
                 <TableCell colSpan={2} className="pl-8">
-                  <div className="flex items-center gap-2 text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground">
                     <User className="w-4 h-4" />
-                    <span className="font-medium text-foreground" translate="no">{lawyer.name}</span>
+                    <span className="font-medium text-foreground whitespace-nowrap" translate="no">{lawyer.name}</span>
                     {showValues && (
                       <span className="text-xs px-2 py-0.5 rounded-full bg-primary/10 text-primary">
                         {formatCurrency(lawyer.hourlyRate, showValues)}/h
@@ -457,21 +467,26 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
                   </div>
                 </TableCell>
                 <TableCell className="text-right text-muted-foreground">
-                  <div className="flex items-center gap-2 justify-end">
-                    <Progress value={Math.min(pct, 100)} className="w-10 h-1.5" />
-                    <span>{formatHours(lawyer.hours)}</span>
+                  <div className="flex flex-col items-end leading-tight gap-0.5 whitespace-nowrap">
+                    <div className="flex items-center gap-2 justify-end">
+                      <Progress value={Math.min(pct, 100)} className="w-10 h-1.5" />
+                      <span>{formatHours(lawyer.hours)}</span>
+                    </div>
+                    {(lawyer.horasProvisionadas ?? 0) > 0 && (
+                      <span className="text-xs">+ {formatHours(lawyer.horasProvisionadas ?? 0)} prev.</span>
+                    )}
                   </div>
                 </TableCell>
-                <TableCell className="text-right text-muted-foreground">
-                  {lawyer.horasProvisionadas !== undefined ? formatHours(lawyer.horasProvisionadas) : ""}
-                </TableCell>
-                <TableCell></TableCell>
                 <TableCell></TableCell>
                 <TableCell className="text-right text-foreground">
-                  {formatCurrency(lawyer.value, showValues)}
-                </TableCell>
-                <TableCell className="text-right text-muted-foreground">
-                  {lawyer.valorProvisionado !== undefined ? formatCurrency(lawyer.valorProvisionado, showValues) : ""}
+                  <div className="flex flex-col items-end leading-tight gap-0.5 whitespace-nowrap">
+                    <span>{formatCurrency(lawyer.value, showValues)}</span>
+                    {(lawyer.valorProvisionado ?? 0) > 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        + {formatCurrency(lawyer.valorProvisionado ?? 0, showValues)} prev.
+                      </span>
+                    )}
+                  </div>
                 </TableCell>
                 <TableCell></TableCell>
               </TableRow>
@@ -497,9 +512,9 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
                     </div>
                   </TableCell>
                   <TableCell className="text-right text-muted-foreground text-sm">
-                    {entry.hours.toFixed(2)}h
+                    {entry.hours.toFixed(2).replace(".", ",")} h
                   </TableCell>
-                  <TableCell colSpan={6}></TableCell>
+                  <TableCell colSpan={3}></TableCell>
                 </TableRow>
               ))}
 
@@ -523,11 +538,10 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
                       </div>
                     </div>
                   </TableCell>
-                  <TableCell></TableCell>
                   <TableCell className="text-right text-muted-foreground text-sm">
-                    {entry.hours > 0 ? `${entry.hours.toFixed(2)}h` : "—"}
+                    {entry.hours > 0 ? `${entry.hours.toFixed(2).replace(".", ",")} h prev.` : "—"}
                   </TableCell>
-                  <TableCell colSpan={3}></TableCell>
+                  <TableCell></TableCell>
                   <TableCell className="text-right text-muted-foreground text-sm">
                     {entry.hours > 0 ? formatCurrency(entry.value, showValues) : ""}
                   </TableCell>
@@ -547,34 +561,30 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
   return (
     <div className="space-y-4">
       <div className="overflow-x-auto">
-        <Table className="min-w-[1200px]">
+        <Table className="min-w-[880px]">
           <TableHeader>
             <TableRow className="border-border">
               <TableHead className="text-muted-foreground font-semibold w-8"></TableHead>
               <TableHead className="text-muted-foreground font-semibold">Cliente Recorrente</TableHead>
-              <TableHead className="text-muted-foreground font-semibold text-center">Uso do Crédito</TableHead>
-              <TableHead className="text-muted-foreground font-semibold text-right">
-                <SortableHeader label="Horas Consumidas" sortKeyName="horas" />
-              </TableHead>
               <TableHead
-                className="text-muted-foreground font-semibold text-right"
-                title="Horas estimadas das tarefas MENSAL ainda abertas no Asana com prazo neste mês"
+                className="text-muted-foreground font-semibold"
+                title="Barra cheia = consumido; parte clara = provisionado (tarefas abertas com prazo no mês)"
               >
-                <SortableHeader label="Horas Provisionadas" sortKeyName="horasProv" />
+                Uso do Crédito
               </TableHead>
-              <TableHead className="text-muted-foreground font-semibold text-center">
+              <TableHead className="text-muted-foreground font-semibold text-right">
+                <SortableHeader label="Horas" sortKeyName="horas" />
+              </TableHead>
+              <TableHead className="text-muted-foreground font-semibold text-center whitespace-nowrap">
                 <SortableHeader label="Valor Médio/Hora" sortKeyName="valorMedioHora" />
               </TableHead>
-              <TableHead className="text-muted-foreground font-semibold text-right">Valor Crédito</TableHead>
               <TableHead className="text-muted-foreground font-semibold text-right">
-                <SortableHeader label="Valor Consumido" sortKeyName="valorConsumed" />
-              </TableHead>
-              <TableHead className="text-muted-foreground font-semibold text-right">
-                <SortableHeader label="Valor Provisionado" sortKeyName="valorProv" />
+                <SortableHeader label="Consumido" sortKeyName="valorConsumed" />
               </TableHead>
               <TableHead
                 className="text-muted-foreground font-semibold text-right"
-                title="Valor crédito − valor consumido − valor provisionado"
+                title="Crédito − consumido − provisionado"
+                style={{ whiteSpace: "nowrap" }}
               >
                 <SortableHeader label="Saldo Previsto" sortKeyName="saldoPrevisto" />
               </TableHead>
@@ -589,7 +599,7 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
                 return (
                   <React.Fragment key={status}>
                     <TableRow className={cn("border-border", config.headerBg)}>
-                      <TableCell colSpan={10} className="py-2 px-4">
+                      <TableCell colSpan={7} className="py-2 px-4">
                         <span className="inline-flex items-center text-sm font-semibold">
                           {config.icon}{config.label}
                           <span className="font-normal text-muted-foreground ml-2">

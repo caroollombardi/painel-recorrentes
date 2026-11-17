@@ -4,7 +4,7 @@ export const config = { maxDuration: 60 };
 
 const WORKSPACE_GID = "1209757363771221";
 const ASANA_BASE = "https://app.asana.com/api/1.0";
-const CONCURRENCY = 8;
+const CONCURRENCY = 4; // menos chamadas simultâneas = menos risco de 429
 
 const CLIENT_ALIASES: Record<string, string[]> = {
   "SUPLOS": ["SUPLOS (ALMOX)"],
@@ -16,15 +16,38 @@ const CLIENT_ALIASES: Record<string, string[]> = {
 const CONTRACT_FIELD_NAME = "CONTRATO";
 const RECURRING_FIELD_VALUE = "MENSAL";
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Quando o Asana responde 429 (limite de uso), ele diz no header Retry-After
+// quantos segundos esperar. Esperamos e tentamos de novo, até 4 vezes, sem
+// passar de ~40 s no total para caber no limite de 60 s da Vercel.
+const MAX_TENTATIVAS = 4;
+const ESPERA_MAX_TOTAL_MS = 40_000;
+let esperaAcumuladaMs = 0;
+
 async function asanaGet(path: string, pat: string): Promise<unknown> {
-  const res = await fetch(`${ASANA_BASE}${path}`, {
-    headers: { Authorization: `Bearer ${pat}` },
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Asana ${path} → ${res.status}: ${text}`);
+  for (let tentativa = 1; ; tentativa++) {
+    const res = await fetch(`${ASANA_BASE}${path}`, {
+      headers: { Authorization: `Bearer ${pat}` },
+    });
+    if (res.status === 429 && tentativa < MAX_TENTATIVAS) {
+      const retryAfter = Number(res.headers.get("retry-after")) || 2 ** tentativa;
+      const esperaMs = Math.min(retryAfter, 20) * 1000;
+      if (esperaAcumuladaMs + esperaMs <= ESPERA_MAX_TOTAL_MS) {
+        esperaAcumuladaMs += esperaMs;
+        await sleep(esperaMs);
+        continue;
+      }
+    }
+    if (!res.ok) {
+      const text = await res.text();
+      if (res.status === 429) {
+        throw new Error("O Asana pediu uma pausa (limite de uso). Aguarde 1 minuto e clique em atualizar de novo.");
+      }
+      throw new Error(`Asana ${path} → ${res.status}: ${text}`);
+    }
+    return res.json();
   }
-  return res.json();
 }
 
 async function asanaGetAll<T>(basePath: string, pat: string): Promise<T[]> {
@@ -145,6 +168,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
+  esperaAcumuladaMs = 0;
   try {
     const pat = process.env.ASANA_PAT;
     if (!pat) return res.status(500).json({ error: "ASANA_PAT não configurado" });
