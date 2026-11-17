@@ -278,3 +278,33 @@ export function diasCorridos(de: string, ate: string): number {
 
 // Projetos que não são de execução do fluxo (comerciais, backlog, mensais)
 export const RE_FORA_DO_FLUXO = /^\s*wsa\s*-|backlog|prospec|-\s*mensal\b|atividades\s+administrativas/i;
+
+// ---------------------------------------------------------------------------------------------
+// Radar: projeto que parece ser de Societário mas está fora do time WSA - SOCIETÁRIO (e por isso
+// não entra no painel). Sinais: a maior parte das tarefas está com advogados só de Societário, ou
+// há tarefas de documentos tipicamente societários (contrato social, acordo de sócios, CCVQ...).
+// ---------------------------------------------------------------------------------------------
+const RE_DOC_SOCIETARIO = new RegExp([
+  "contrato social", "acordo de (socios|acionistas|quotistas)", "compra e venda de (quotas|cotas|acoes)", "\\bccvq\\b",
+  "vesting", "opcao de compra", "alteracao (do )?contrato social", "alteracao contratual", "\\bacs\\b", "holding",
+  "constituicao", "partnership", "mutuo conversivel", "cap ?table", "reestruturacao societaria", "reorganizacao societaria",
+].join("|"));
+export const pareceDocSocietario = (nome?: string | null) => RE_DOC_SOCIETARIO.test(norm(nome));
+
+export interface RadarTarefa { name: string; assignee?: { gid: string } | null }
+export interface ResultadoRadar {
+  fora: boolean;
+  tarefas_societario: number;   // tarefas com advogados só de Societário
+  tarefas_atribuidas: number;   // tarefas com responsável
+  tarefas_documento: number;    // tarefas de documento societário
+  documentos: string[];         // exemplos, para mostrar no painel
+}
+
+export function classificarRadar(tarefas: RadarTarefa[], advogadosSocietario: Set<string>): ResultadoRadar {
+  const atribuidas = tarefas.filter((t) => t.assignee?.gid);
+  const soc = atribuidas.filter((t) => advogadosSocietario.has(t.assignee!.gid)).length;
+  const docs = tarefas.filter((t) => pareceDocSocietario(t.name));
+  const exemplos = [...new Set(docs.map((t) => t.name.trim().replace(/\s+/g, " ")))].slice(0, 3);
+  const fora = (soc >= 3 && soc / Math.max(1, atribuidas.length) >= 0.5) || docs.length >= 2;
+  return { fora, tarefas_societario: soc, tarefas_atribuidas: atribuidas.length, tarefas_documento: docs.length, documentos: exemplos };
+}

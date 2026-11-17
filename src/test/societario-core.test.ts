@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  marcosDoProjeto, tipoDocumento, isKickoff, RE_FORA_DO_FLUXO, type SocTask,
+  marcosDoProjeto, tipoDocumento, isKickoff, RE_FORA_DO_FLUXO, classificarRadar, type SocTask,
 } from "../../api/_lib/societario-core";
 
 // Casos montados a partir de projetos reais do Asana (nov/2026).
@@ -209,5 +209,28 @@ describe("esperas do cliente (S7)", () => {
   it("Atividades Administrativas fica fora do painel", () => {
     expect(RE_FORA_DO_FLUXO.test("WSA - SOCIETÁRIO - Atividades Administrativas")).toBe(true);
     expect(RE_FORA_DO_FLUXO.test("Atividades Administrativas Societário")).toBe(true);
+  });
+});
+
+describe("radar de projetos fora do time", () => {
+  const ADV = new Set(["marianna", "sergio", "luiza-g"]);
+  const tf = (name: string, quem?: string) => ({ name, assignee: quem ? { gid: quem } : null });
+  it("J8 Imóveis: tarefas com Societário e documentos societários → fora do radar", () => {
+    const r = classificarRadar([
+      tf("E-mail Kickoff", "carol"), tf("Kickoff", "sergio"), tf("FUP documentos", "marianna"),
+      tf("Elaboração do Contrato Social", "marianna"), tf("Revisão do Contrato Social", "sergio"),
+      tf("Elaboração de Acordo de Sócios", "marianna"), tf("Revisão do Acordo de Sócios", "luiza-g"),
+      tf("Elaboração do Contrato de Compra e Venda de Quotas", "sergio"),
+    ], ADV);
+    expect(r.fora).toBe(true);
+    expect(r.tarefas_societario).toBe(7);
+    expect(r.tarefas_documento).toBe(5);
+  });
+  it("projeto de Contratos com aditivo não acusa", () => {
+    const r = classificarRadar([
+      tf("REUNIÃO - J8 - Contrato PJ", "rafael"), tf("J8 - Contrato PJ - Elaboração", "rafael"),
+      tf("Aditivo ao contrato de locação", "sabrina"), tf("FUP - J8 - Contrato PJ", "rafael"),
+    ], ADV);
+    expect(r.fora).toBe(false);
   });
 });

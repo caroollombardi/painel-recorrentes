@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
-  marcosDoProjeto, RE_FORA_DO_FLUXO, type SocProjeto, type SocTask,
+  marcosDoProjeto, RE_FORA_DO_FLUXO, classificarRadar, type SocProjeto, type SocTask,
 } from "./_lib/societario-core.js";
 
 // =====================================================================
@@ -29,6 +29,9 @@ const ORCAMENTO_MS = 40_000;            // para antes do limite de 60 s da Verce
 const VERSAO_CALCULO = 2;
 const TIME_SOCIETARIO = "1211438987886766";   // WSA - SOCIETÁRIO
 const TAG_SOCIETARIO = "1209784987429990";    // WSA - Societário
+// Times das outras áreas: quem está neles não conta como "advogado só de Societário" no radar
+const TIMES_OUTRAS_AREAS = ["1211438987886775", "1211521951459491"]; // WSA - CONTRATOS, WSA - CONTENCIOSO
+const RADAR_DIAS = 60;                        // radar olha projetos mexidos nos últimos 60 dias
 
 const OPT_PROJETO = "name,created_at,modified_at,completed,completed_at,archived,permalink_url,current_status_update.status_type,current_status_update.created_at";
 const OPT_TAREFA = [
@@ -79,6 +82,49 @@ async function projetosPelaTag(ws: string, pat: string, desde: string): Promise<
     depois = j.data[j.data.length - 1].created_at;
   }
   return gids;
+}
+
+// Radar: projetos ativos fora do time de Societário que parecem ser de Societário.
+// Devolve null se o tempo acabar antes de terminar (aí a lista anterior fica como está).
+async function radarForaDoTime(ws: string, pat: string, gidsSocietario: Set<string>, excluir: RegExp | null,
+  tempoAcabando: () => boolean): Promise<object[] | null> {
+  const [doTime, ...outros] = await Promise.all([TIME_SOCIETARIO, ...TIMES_OUTRAS_AREAS]
+    .map((t) => paginado(`/teams/${t}/users`, { opt_fields: "name" }, pat)));
+  const deOutraArea = new Set(outros.flat().map((u: any) => u.gid));
+  const advogados = new Set<string>(doTime.map((u: any) => u.gid).filter((g: string) => !deOutraArea.has(g)));
+
+  const desde = new Date(Date.now() - RADAR_DIAS * 864e5).toISOString();
+  const todos: any[] = await paginado(`/workspaces/${ws}/projects`, {
+    archived: "false",
+    opt_fields: "name,team.gid,team.name,completed,modified_at,permalink_url,owner.name,current_status_update.status_type",
+  }, pat);
+  const fila = todos.filter((p) =>
+    !p.completed && p.current_status_update?.status_type !== "complete"
+    && p.team?.gid !== TIME_SOCIETARIO && !gidsSocietario.has(p.gid)
+    && (p.modified_at ?? "") >= desde
+    && !RE_FORA_DO_FLUXO.test(p.name || "") && !excluir?.test(p.name || ""));
+
+  const achados: object[] = [];
+  let incompleto = false;
+  await Promise.all(Array.from({ length: PARALELO }, async () => {
+    while (fila.length) {
+      if (tempoAcabando()) { incompleto = true; return; }
+      const p = fila.shift()!;
+      const tarefas = await paginado(`/projects/${p.gid}/tasks`, { opt_fields: "name,assignee.gid" }, pat);
+      const r = classificarRadar(tarefas, advogados);
+      if (!r.fora) continue;
+      achados.push({
+        projeto_gid: p.gid,
+        projeto_nome: p.name,
+        url: p.permalink_url ?? null,
+        time_nome: p.team?.name ?? null,
+        responsavel: p.owner?.name ?? null,
+        ...r,
+        detectado_em: new Date().toISOString(),
+      });
+    }
+  }));
+  return incompleto ? null : achados;
 }
 
 async function autorizado(req: VercelRequest, supaUrl: string, anonKey?: string): Promise<boolean> {
@@ -242,12 +288,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const pendentes = fila.length;
 
-    // 6. Registra a hora desta atualização (aparece no painel)
+    // 6. Radar de projetos fora do time (só quando a releitura terminou e ainda sobra tempo)
+    let radar: number | null = null;
+    if (!pendentes && !tempoAcabando()) {
+      const achados = await radarForaDoTime(WS!, PAT!, new Set(projetos.keys()), excluir, tempoAcabando);
+      if (achados) {
+        const rr = await fetch(`${SUPA_URL}/rest/v1/societario_fora_radar?projeto_gid=not.is.null`,
+          { method: "DELETE", headers: { ...supaHeaders, Prefer: "return=minimal" } });
+        if (!rr.ok) throw new Error(`Supabase radar: ${rr.status} ${await rr.text()}`);
+        await gravar(SUPA_URL!, SUPA_SECRET!, "societario_fora_radar", achados, "projeto_gid");
+        radar = achados.length;
+      }
+    }
+
+    // 7. Registra a hora desta atualização (aparece no painel)
     await gravar(SUPA_URL!, SUPA_SECRET!, "indicadores_sincronizacao",
       [{ area: "societario", atualizado_em: new Date().toISOString(), pendentes }], "area");
     return res.status(200).json({
       ok: true, desde, candidatos: candidatos.length, atualizados: lidos.length,
-      pendentes, semMudanca: candidatos.length - totalFila,
+      pendentes, semMudanca: candidatos.length - totalFila, radar,
       projetos: linhasProjeto.length, documentos: linhasDocumento.length, esperas: linhasEspera.length,
     });
   } catch (err) {

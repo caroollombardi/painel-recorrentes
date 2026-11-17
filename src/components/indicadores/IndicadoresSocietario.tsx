@@ -19,6 +19,8 @@ const META_CRONOGRAMA = 2;    // dias úteis do kickoff ao cronograma macro
 const LIMITE_PARADO = 10;     // dias úteis sem movimentação (ou esperando o cliente)
 const LIMITE_SOCIO = 20;      // dias úteis esperando o cliente para levar ao sócio
 const FUPS_SOCIO = 3;         // FUPs sem resposta para levar ao sócio
+// Aderência (S0): só projetos abertos a partir desta data, quando o fluxo passou a valer
+const FLUXO_DESDE = "2026-07-15";
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
 interface Projeto {
@@ -50,6 +52,46 @@ interface Projeto {
   dias_espera_cliente: number | null;
   du_aguardando_cliente: number | null;
 }
+
+// Linha crua de societario_projetos (inclui quem ainda não registrou kickoff)
+interface ProjetoBase {
+  projeto_gid: string;
+  projeto_nome: string | null;
+  url: string | null;
+  aberto_em: string;
+  kickoff_em: string | null;
+  cronograma_em: string | null;
+  primeira_entrega_em: string | null;
+  encerrado: boolean;
+  pausado: boolean;
+  com_quem: "cliente" | "wsa" | null;
+  origem_com_quem: "marcador" | "regra" | null;
+}
+
+interface ForaRadar {
+  projeto_gid: string;
+  projeto_nome: string | null;
+  url: string | null;
+  time_nome: string | null;
+  responsavel: string | null;
+  tarefas_societario: number;
+  tarefas_atribuidas: number;
+  tarefas_documento: number;
+  documentos: string[] | null;
+}
+
+// Marcos que o fluxo pede. Cada um só é cobrado quando já deveria existir.
+const corridos = (de: string, ate: string) => Math.round((Date.parse(ate) - Date.parse(de)) / 864e5);
+const MARCOS: { chave: string; rotulo: string; aplica: (p: ProjetoBase, hoje: string) => boolean; ok: (p: ProjetoBase) => boolean }[] = [
+  { chave: "kickoff", rotulo: "Kickoff",
+    aplica: (p, h) => p.encerrado || corridos(p.aberto_em, h) > 7, ok: (p) => !!p.kickoff_em },
+  { chave: "cronograma", rotulo: "Cronograma",
+    aplica: (p, h) => !!p.kickoff_em && corridos(p.kickoff_em, h) > 3, ok: (p) => !!p.cronograma_em },
+  { chave: "entrega", rotulo: "1ª entrega",
+    aplica: (p, h) => !!p.kickoff_em && (p.encerrado || corridos(p.kickoff_em, h) > 28), ok: (p) => !!p.primeira_entrega_em },
+  { chave: "aguardando", rotulo: "Tarefa \"Aguardando cliente\"",
+    aplica: (p) => !p.encerrado && !p.pausado && p.com_quem === "cliente", ok: (p) => p.origem_com_quem === "marcador" },
+];
 
 interface Espera {
   id: string;
@@ -292,6 +334,9 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
   const [documentos, setDocumentos] = useState<Documento[]>([]);
   const [estado, setEstado] = useState<"carregando" | "ok" | string>("carregando");
   const [esperas, setEsperas] = useState<Espera[] | null>(null); // null = tabela ainda não criada
+  const [base, setBase] = useState<ProjetoBase[]>([]);
+  const [radar, setRadar] = useState<ForaRadar[] | null>(null);
+  const [verRadar, setVerRadar] = useState(false);
   const [verTodos, setVerTodos] = useState(false);
   const [filtro, setFiltro] = useState<FiltroBola>("todos");
   const escolherFiltro = (f: FiltroBola) => { setFiltro(f); if (f !== "todos") setVerTodos(true); };
@@ -301,10 +346,12 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
     (async () => {
       setEstado("carregando");
       const db = supabase as any; // tabelas novas ainda não estão nos tipos gerados
-      const [p, d, w] = await Promise.all([
+      const [p, d, w, b, r] = await Promise.all([
         db.from("vw_societario_projetos").select("*"),
         db.from("societario_documentos").select("id,projeto_nome,documento,produzido_em,esqueleto_validado,exigido,url"),
         db.from("vw_societario_esperas").select("id,projeto_gid,projeto_nome,tarefa,inicio,fim,url,aberta,du_espera"),
+        db.from("societario_projetos").select("projeto_gid,projeto_nome,url,aberto_em,kickoff_em,cronograma_em,primeira_entrega_em,encerrado,pausado,com_quem,origem_com_quem"),
+        db.from("societario_fora_radar").select("projeto_gid,projeto_nome,url,time_nome,responsavel,tarefas_societario,tarefas_atribuidas,tarefas_documento,documentos"),
       ]);
       if (!vivo) return;
       const erro = p.error || d.error;
@@ -312,6 +359,8 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
       setProjetos(p.data ?? []);
       setDocumentos(d.data ?? []);
       setEsperas(w.error ? null : w.data ?? []); // sem o SQL 04, o S7 avisa em vez de quebrar a página
+      setBase(b.error ? [] : b.data ?? []);
+      setRadar(r.error ? null : r.data ?? []);   // sem o SQL 05, o radar não aparece
       setEstado("ok");
     })();
     return () => { vivo = false; };
@@ -383,6 +432,24 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
     };
   }, [projetos, documentos, esperas, de, ate, meses]);
 
+  // S0: aderência ao fluxo — dos marcos que já deveriam existir, quantos estão no Asana
+  const ader = useMemo(() => {
+    const h = iso(new Date());
+    const inicio = de > FLUXO_DESDE ? de : FLUXO_DESDE;
+    const doPeriodo = base.filter((p) => p.aberto_em >= inicio && p.aberto_em <= ate);
+    const porMarco = MARCOS.map((m) => {
+      const aplicaveis = doPeriodo.filter((p) => m.aplica(p, h));
+      return { ...m, total: aplicaveis.length, ok: aplicaveis.filter(m.ok).length };
+    });
+    const faltando = doPeriodo
+      .map((p) => ({ p, falta: MARCOS.filter((m) => m.aplica(p, h) && !m.ok(p)).map((m) => m.rotulo) }))
+      .filter((x) => x.falta.length)
+      .sort((a, b) => b.falta.length - a.falta.length || (a.p.projeto_nome ?? "").localeCompare(b.p.projeto_nome ?? ""));
+    const total = porMarco.reduce((s, m) => s + m.total, 0);
+    const ok = porMarco.reduce((s, m) => s + m.ok, 0);
+    return { inicio, projetos: doPeriodo.length, porMarco, faltando, pct: total ? (100 * ok) / total : null, total, ok };
+  }, [base, de, ate]);
+
   const doAno = projetos
     .filter((p) => noPeriodo(p.kickoff_em) || (!p.encerrado && p.kickoff_em && p.kickoff_em < de))
     .sort((a, b) => (b.kickoff_em ?? "").localeCompare(a.kickoff_em ?? ""));
@@ -433,7 +500,93 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
 
       {estado === "ok" && (
         <>
+          {radar && radar.length > 0 && (
+            <section className="border border-destructive/40 bg-destructive/5 rounded-lg">
+              <button type="button" onClick={() => setVerRadar((v) => !v)}
+                className="w-full flex items-start justify-between gap-3 px-4 py-3 text-left">
+                <span>
+                  <span className="text-sm font-medium text-destructive">
+                    {plural(radar.length, "projeto parece ser de Societário mas está fora do time", "projetos parecem ser de Societário mas estão fora do time")} WSA - SOCIETÁRIO
+                  </span>
+                  <span className="block text-xs text-muted-foreground mt-0.5">
+                    Por isso não entra{radar.length === 1 ? "" : "m"} em nenhum indicador. Mova para o time WSA - SOCIETÁRIO no Asana ou coloque a tag "WSA - Societário" em uma tarefa.
+                  </span>
+                </span>
+                <ChevronDown className={cn("w-4 h-4 mt-0.5 shrink-0 transition-transform", verRadar && "rotate-180")} />
+              </button>
+              {verRadar && (
+                <ul className="border-t border-destructive/20">
+                  {radar.map((r) => (
+                    <li key={r.projeto_gid} className="px-4 py-2.5 border-b border-destructive/10 last:border-0">
+                      {r.url ? (
+                        <a href={r.url} target="_blank" rel="noreferrer" className="text-sm text-foreground hover:underline inline-flex items-center gap-1">
+                          {nome(r)}<ExternalLink className="w-3 h-3 text-muted-foreground" />
+                        </a>
+                      ) : <span className="text-sm text-foreground">{nome(r)}</span>}
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {[
+                          r.time_nome ? `time: ${r.time_nome}` : "sem time de área",
+                          r.responsavel ? `responsável: ${r.responsavel}` : null,
+                          r.tarefas_atribuidas ? `${r.tarefas_societario} de ${r.tarefas_atribuidas} tarefas com o time de Societário` : null,
+                          r.documentos?.length ? `documentos: ${r.documentos.join(", ")}` : null,
+                        ].filter(Boolean).join(" · ")}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-px bg-border border border-border rounded-lg overflow-hidden">
+            <Indicador codigo="S0" nome="Aderência ao fluxo" className="md:col-span-2 xl:col-span-3"
+              alerta={ader.pct != null && ader.pct < 70}
+              valor={ader.pct == null ? "—" : (
+                <HoverCard openDelay={100} closeDelay={150}>
+                  <HoverCardTrigger asChild>
+                    <span className="cursor-help underline decoration-dotted decoration-2 underline-offset-4">{pct(ader.pct)}</span>
+                  </HoverCardTrigger>
+                  <HoverCardContent align="start" className="w-[26rem] p-0 font-sans tracking-normal">
+                    <p className="px-4 pt-3 pb-2 text-xs font-medium text-foreground">Projetos com marco faltando no Asana</p>
+                    {ader.faltando.length === 0 ? (
+                      <p className="px-4 pb-3 text-xs text-muted-foreground">Nenhum: todos os marcos estão registrados.</p>
+                    ) : (
+                      <ul className="max-h-72 overflow-y-auto border-t border-border">
+                        {ader.faltando.map(({ p, falta }) => (
+                          <li key={p.projeto_gid} className="px-4 py-2 border-b border-border last:border-0 leading-snug">
+                            {p.url ? (
+                              <a href={p.url} target="_blank" rel="noreferrer" className="text-xs text-foreground hover:underline">{nome(p)}</a>
+                            ) : <span className="text-xs text-foreground">{nome(p)}</span>}
+                            <p className="text-[11px] text-muted-foreground font-normal mt-0.5">falta: {falta.join(", ")}</p>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </HoverCardContent>
+                </HoverCard>
+              )}
+              detalhe={ader.total
+                ? `${ader.ok} de ${ader.total} marcos registrados · ${plural(ader.projetos, "projeto aberto", "projetos abertos")} desde ${fmtDataCompleta(ader.inicio)} · ${plural(ader.faltando.length, "com pendência", "com pendência")}`
+                : "Nenhum projeto aberto no período"}
+              nota={`Mostra quanto dá para confiar nos outros indicadores: eles leem os marcos do Asana. Cada marco só é cobrado quando já deveria existir: kickoff 7 dias depois da abertura, cronograma 3 dias depois do kickoff, 1ª entrega 4 semanas depois do kickoff, tarefa "Aguardando cliente" quando a bola está com o cliente. Conta projetos abertos a partir de ${fmtDataCompleta(FLUXO_DESDE)}, inclusive os que ainda não aparecem nos outros indicadores por falta de kickoff.`}>
+              {ader.total > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-x-6 gap-y-3 mt-4">
+                  {ader.porMarco.map((m) => (
+                    <div key={m.chave}>
+                      <div className="flex items-baseline justify-between text-xs">
+                        <span className="text-foreground">{m.rotulo}</span>
+                        <span className="tabular-nums text-muted-foreground">{m.total ? `${m.ok}/${m.total}` : "—"}</span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-muted mt-1.5 overflow-hidden">
+                        <div className={cn("h-full rounded-full", m.total && m.ok / m.total < 0.7 ? "bg-destructive" : "bg-primary")}
+                          style={{ width: `${m.total ? (100 * m.ok) / m.total : 0}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Indicador>
+
             <Indicador codigo="S1" nome="Abertura → kickoff" valor={c.s1 == null ? "—" : `${dias(c.s1)} d`}
               detalhe={c.comKickoff.length
                 ? `dias úteis em média · ${c.s1Meta} de ${plural(c.comKickoff.length, "projeto", "projetos")} dentro da meta de ${META_KICKOFF}`

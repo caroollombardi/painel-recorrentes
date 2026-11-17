@@ -10,10 +10,22 @@ const esperas = [
   { id:"e2", projeto_gid:"3", projeto_nome:"ALLIE - Subsidiária", tarefa:"Aguardando cliente · docs", inicio:"2026-06-15", fim:"2026-06-26", url:null, aberta:false, du_espera:9 },
   { id:"e3", projeto_gid:"1", projeto_nome:"IW EVENTO DIGITAL", tarefa:"Aguardando cliente · minuta", inicio:"2026-08-03", fim:"2026-08-10", url:null, aberta:false, du_espera:5 },
 ];
+const hoje = new Date().toISOString().slice(0, 10);
+const base = [
+  // aberto antes do fluxo: não conta
+  { projeto_gid:"1", projeto_nome:"IW EVENTO DIGITAL", url:null, aberto_em:"2026-06-01", kickoff_em:"2026-06-17", cronograma_em:"2026-07-08", primeira_entrega_em:"2026-07-28", encerrado:false, pausado:false, com_quem:"cliente", origem_com_quem:"regra" },
+  // kickoff, sem cronograma, entrega ok, sem marcador: 2 de 4
+  { projeto_gid:"4", projeto_nome:"POSTO TESTE", url:null, aberto_em:"2026-07-20", kickoff_em:"2026-07-22", cronograma_em:null, primeira_entrega_em:"2026-08-10", encerrado:false, pausado:false, com_quem:"cliente", origem_com_quem:"regra" },
+  // sem kickoff há tempo: 0 de 1
+  { projeto_gid:"5", projeto_nome:"SEM KICKOFF LTDA", url:null, aberto_em:"2026-08-01", kickoff_em:null, cronograma_em:null, primeira_entrega_em:null, encerrado:false, pausado:false, com_quem:"wsa", origem_com_quem:"regra" },
+  // aberto hoje: nada cobrado ainda
+  { projeto_gid:"6", projeto_nome:"NOVO", url:null, aberto_em:hoje, kickoff_em:null, cronograma_em:null, primeira_entrega_em:null, encerrado:false, pausado:false, com_quem:"wsa", origem_com_quem:"regra" },
+];
+const radar = [{ projeto_gid:"9", projeto_nome:"J8 IMÓVEIS - Modelo das Unidades J8 - Ato", url:null, time_nome:null, responsavel:"Luiza Rafaela Ribeiro", tarefas_societario:19, tarefas_atribuidas:23, tarefas_documento:8, documentos:["Elaboração do Contrato Social"] }];
 const docs = [{ id:"2:CCVQ", projeto_nome:"MOVARTE", documento:"Alteração contratual", produzido_em:"2026-11-04", esqueleto_validado:false, exigido:true, url:null },
   { id:"2:CS", projeto_nome:"MOVARTE", documento:"Contrato social", produzido_em:"2026-11-03", esqueleto_validado:true, exigido:true, url:null }];
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {
-  from: (t: string) => ({ select: async () => ({ data: t === "vw_societario_projetos" ? projetos : t === "vw_societario_esperas" ? esperas : docs, error: null }) }),
+  from: (t: string) => ({ select: async () => ({ data: ({ vw_societario_projetos: projetos, vw_societario_esperas: esperas, societario_projetos: base, societario_fora_radar: radar } as any)[t] ?? docs, error: null }) }),
   storage: { from: () => ({ list: async () => ({ data: [] }), createSignedUrl: async () => ({}) }) },
 }}));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ isAdmin: true, hasRole: () => true }) }));
@@ -42,5 +54,19 @@ describe("render societário", () => {
     fireEvent.click(screen.getByRole("button", { name: /Com tarefa/ }));
     expect(screen.getByText("aberta desde 22/09")).toBeTruthy();   // Allie
     expect(screen.queryByText("falta criar")).toBeNull();
+  });
+
+  it("S0: aderência ao fluxo conta só os marcos que já deveriam existir", async () => {
+    render(<IndicadoresSocietario />);
+    await waitFor(() => expect(screen.getByText("Aderência ao fluxo")).toBeTruthy());
+    expect(screen.getByText("40%")).toBeTruthy();  // 2 de 5 marcos
+    expect(screen.getByText(/2 de 5 marcos registrados/)).toBeTruthy();
+  });
+  it("alerta de projeto fora do radar", async () => {
+    render(<IndicadoresSocietario />);
+    await waitFor(() => expect(screen.getByText(/parece ser de Societário mas está fora do time/)).toBeTruthy());
+    fireEvent.click(screen.getByText(/parece ser de Societário/));
+    expect(screen.getByText("J8 IMÓVEIS - Modelo das Unidades J8 - Ato")).toBeTruthy();
+    expect(screen.getByText(/19 de 23 tarefas com o time de Societário/)).toBeTruthy();
   });
 });
