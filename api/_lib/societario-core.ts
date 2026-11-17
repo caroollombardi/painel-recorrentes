@@ -147,6 +147,16 @@ export interface MarcosProjeto {
   fups_na_espera: number;              // FUPs desde que a bola foi para o cliente
   dias_espera_cliente: number;         // dias corridos já passados esperando o cliente (marcadores)
   documentos: DocumentoSocietario[];
+  esperas: EsperaCliente[];            // uma por tarefa "Aguardando cliente"
+}
+
+// Cada tarefa "Aguardando cliente" é uma espera: do início (start_on) até a conclusão (cliente respondeu).
+export interface EsperaCliente {
+  tarefa_gid: string;
+  tarefa: string;
+  inicio: string;
+  fim: string | null;                  // null = ainda esperando
+  url: string | null;
 }
 
 export function marcosDoProjeto(p: SocProjeto, todas: SocTask[], hoje = dataLocal(new Date().toISOString())!): MarcosProjeto {
@@ -252,6 +262,13 @@ export function marcosDoProjeto(p: SocProjeto, todas: SocTask[], hoje = dataLoca
     fups_na_espera,
     dias_espera_cliente,
     documentos,
+    esperas: marcadores.map((t) => ({
+      tarefa_gid: t.gid,
+      tarefa: t.name,
+      inicio: inicioMarcador(t),
+      fim: t.completed ? concluidaEm(t) ?? hoje : null,
+      url: t.permalink_url ?? null,
+    })),
   };
 }
 
@@ -260,4 +277,4 @@ export function diasCorridos(de: string, ate: string): number {
 }
 
 // Projetos que não são de execução do fluxo (comerciais, backlog, mensais)
-export const RE_FORA_DO_FLUXO = /^\s*wsa\s*-|backlog|prospec|-\s*mensal\b/i;
+export const RE_FORA_DO_FLUXO = /^\s*wsa\s*-|backlog|prospec|-\s*mensal\b|atividades\s+administrativas/i;

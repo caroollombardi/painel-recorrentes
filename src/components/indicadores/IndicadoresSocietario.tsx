@@ -51,6 +51,37 @@ interface Projeto {
   du_aguardando_cliente: number | null;
 }
 
+interface Espera {
+  id: string;
+  projeto_gid: string;
+  projeto_nome: string | null;
+  tarefa: string | null;
+  inicio: string;
+  fim: string | null;
+  url: string | null;
+  aberta: boolean;
+  du_espera: number | null;
+}
+
+// Filtro da tabela de projetos
+type FiltroBola = "todos" | "cliente" | "marcado" | "sem_tarefa" | "wsa";
+const FILTROS: { valor: FiltroBola; rotulo: string }[] = [
+  { valor: "todos", rotulo: "Todos" },
+  { valor: "cliente", rotulo: "Aguardando cliente" },
+  { valor: "marcado", rotulo: "Com tarefa \"Aguardando cliente\"" },
+  { valor: "sem_tarefa", rotulo: "Aguardando cliente sem tarefa" },
+  { valor: "wsa", rotulo: "Com o WSA" },
+];
+const ativo = (p: Projeto) => !p.encerrado && !p.pausado;
+const passaFiltro = (p: Projeto, f: FiltroBola) => {
+  if (f === "todos") return true;
+  if (!ativo(p)) return false;
+  if (f === "cliente") return p.com_quem === "cliente";
+  if (f === "marcado") return p.origem_com_quem === "marcador";
+  if (f === "sem_tarefa") return p.com_quem === "cliente" && p.origem_com_quem !== "marcador";
+  return p.com_quem !== "cliente";
+};
+
 interface Documento {
   id: string;
   projeto_nome: string | null;
@@ -144,6 +175,32 @@ function ListaHover({ titulo, itens }: { titulo: string; itens: Projeto[] }) {
   );
 }
 
+function ListaEsperas({ titulo, itens }: { titulo: string; itens: Espera[] }) {
+  return (
+    <HoverCardContent align="start" className="w-[26rem] p-0 font-sans tracking-normal">
+      <p className="px-4 pt-3 pb-2 text-xs font-medium text-foreground">{titulo}</p>
+      {itens.length === 0 ? (
+        <p className="px-4 pb-3 text-xs text-muted-foreground">Nenhuma espera.</p>
+      ) : (
+        <ul className="max-h-72 overflow-y-auto border-t border-border">
+          {itens.map((e) => (
+            <li key={e.id} className="px-4 py-2 border-b border-border last:border-0 leading-snug">
+              {e.url ? (
+                <a href={e.url} target="_blank" rel="noreferrer" className="text-xs text-foreground hover:underline">{nome(e)}</a>
+              ) : <span className="text-xs text-foreground">{nome(e)}</span>}
+              <p className="text-[11px] leading-snug text-muted-foreground font-normal mt-0.5">
+                {e.aberta
+                  ? `esperando há ${e.du_espera ?? 0} dias úteis · desde ${fmtData(e.inicio)}`
+                  : `${e.du_espera ?? 0} dias úteis · de ${fmtData(e.inicio)} a ${fmtData(e.fim)}`}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </HoverCardContent>
+  );
+}
+
 function Barras({ valores, fmt, max, rotulos, destaque }: {
   valores: (number | null)[]; fmt: (v: number) => string; max?: number; rotulos: string[]; destaque: number;
 }) {
@@ -164,11 +221,12 @@ function Barras({ valores, fmt, max, rotulos, destaque }: {
   );
 }
 
-function Indicador({ codigo, nome, valor, detalhe, nota, alerta, children }: {
-  codigo: string; nome: string; valor: React.ReactNode; detalhe: string; nota?: string | null; alerta?: boolean; children?: React.ReactNode;
+function Indicador({ codigo, nome, valor, detalhe, nota, alerta, className, children }: {
+  codigo: string; nome: string; valor: React.ReactNode; detalhe: string; nota?: string | null; alerta?: boolean;
+  className?: string; children?: React.ReactNode;
 }) {
   return (
-    <section className="bg-card p-5 flex flex-col">
+    <section className={cn("bg-card p-5 flex flex-col", className)}>
       <div className="flex items-baseline gap-2">
         <span className="text-[11px] font-semibold text-primary">{codigo}</span>
         <h3 className="text-sm font-medium text-foreground">{nome}</h3>
@@ -233,22 +291,27 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
   const [projetos, setProjetos] = useState<Projeto[]>([]);
   const [documentos, setDocumentos] = useState<Documento[]>([]);
   const [estado, setEstado] = useState<"carregando" | "ok" | string>("carregando");
+  const [esperas, setEsperas] = useState<Espera[] | null>(null); // null = tabela ainda não criada
   const [verTodos, setVerTodos] = useState(false);
+  const [filtro, setFiltro] = useState<FiltroBola>("todos");
+  const escolherFiltro = (f: FiltroBola) => { setFiltro(f); if (f !== "todos") setVerTodos(true); };
 
   useEffect(() => {
     let vivo = true;
     (async () => {
       setEstado("carregando");
       const db = supabase as any; // tabelas novas ainda não estão nos tipos gerados
-      const [p, d] = await Promise.all([
+      const [p, d, w] = await Promise.all([
         db.from("vw_societario_projetos").select("*"),
         db.from("societario_documentos").select("id,projeto_nome,documento,produzido_em,esqueleto_validado,exigido,url"),
+        db.from("vw_societario_esperas").select("id,projeto_gid,projeto_nome,tarefa,inicio,fim,url,aberta,du_espera"),
       ]);
       if (!vivo) return;
       const erro = p.error || d.error;
       if (erro) { setEstado(`erro: ${erro.message}`); return; }
       setProjetos(p.data ?? []);
       setDocumentos(d.data ?? []);
+      setEsperas(w.error ? null : w.data ?? []); // sem o SQL 04, o S7 avisa em vez de quebrar a página
       setEstado("ok");
     })();
     return () => { vivo = false; };
@@ -304,12 +367,26 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
       s5: media(encerrados.map((p) => p.dc_kickoff_encerramento)),
       s5Mes: porMes(encerrados, (p) => p.encerrado_em, (xs) => media(xs.map((p) => p.dc_kickoff_encerramento))),
       semEsqueleto: docs.filter((d) => !d.esqueleto_validado).sort((a, b) => b.produzido_em.localeCompare(a.produzido_em)),
+      ...(() => {
+        // S7: só esperas de projetos que estão no painel
+        const gids = new Set(projetos.map((p) => p.projeto_gid));
+        const ws = (esperas ?? []).filter((e) => gids.has(e.projeto_gid));
+        const respondidas = ws.filter((e) => !e.aberta && noPeriodo(e.fim)).sort((a, b) => (b.du_espera ?? 0) - (a.du_espera ?? 0));
+        const emAberto = ws.filter((e) => e.aberta).sort((a, b) => (b.du_espera ?? 0) - (a.du_espera ?? 0));
+        return {
+          respondidas, emAberto,
+          s7: media(respondidas.map((e) => e.du_espera)),
+          s7Aberto: media(emAberto.map((e) => e.du_espera)),
+          s7Mes: porMes(respondidas, (e) => e.fim, (xs) => media(xs.map((e) => e.du_espera))),
+        };
+      })(),
     };
-  }, [projetos, documentos, de, ate, meses]);
+  }, [projetos, documentos, esperas, de, ate, meses]);
 
   const doAno = projetos
     .filter((p) => noPeriodo(p.kickoff_em) || (!p.encerrado && p.kickoff_em && p.kickoff_em < de))
     .sort((a, b) => (b.kickoff_em ?? "").localeCompare(a.kickoff_em ?? ""));
+  const naTabela = doAno.filter((p) => passaFiltro(p, filtro));
 
   return (
     <div className="space-y-5">
@@ -431,6 +508,40 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
                   ? `${plural(c.pausados.length, "projeto marcado", "projetos marcados")} como "em espera" no Asana não entra${c.pausados.length === 1 ? "" : "m"} na conta.`
                   : null,
               ].filter(Boolean).join(" ")} />
+
+            <Indicador codigo="S7" nome="Tempo em aguardo do cliente" className="md:col-span-2 xl:col-span-3"
+              valor={esperas == null ? "—" : (
+                <div className="flex items-end gap-8">
+                  <HoverCard openDelay={100} closeDelay={150}>
+                    <HoverCardTrigger asChild>
+                      <div className="cursor-help">
+                        <span className="underline decoration-dotted decoration-2 underline-offset-4">{c.s7 == null ? "—" : `${dias(c.s7)} d`}</span>
+                        <span className="block text-xs font-sans font-normal tracking-normal text-muted-foreground mt-1.5">
+                          média até o cliente responder · {plural(c.respondidas.length, "espera", "esperas")} no período
+                        </span>
+                      </div>
+                    </HoverCardTrigger>
+                    <ListaEsperas titulo="Esperas respondidas no período" itens={c.respondidas} />
+                  </HoverCard>
+                  <HoverCard openDelay={100} closeDelay={150}>
+                    <HoverCardTrigger asChild>
+                      <div className="cursor-help">
+                        <span className="underline decoration-dotted decoration-2 underline-offset-4">{c.s7Aberto == null ? "—" : `${dias(c.s7Aberto)} d`}</span>
+                        <span className="block text-xs font-sans font-normal tracking-normal text-muted-foreground mt-1.5">
+                          média das esperas em aberto hoje · {plural(c.emAberto.length, "projeto", "projetos")}
+                        </span>
+                      </div>
+                    </HoverCardTrigger>
+                    <ListaEsperas titulo="Esperando o cliente agora" itens={c.emAberto} />
+                  </HoverCard>
+                </div>
+              )}
+              detalhe={'dias úteis, do início da tarefa "Aguardando cliente" até a conclusão (cliente respondeu)'}
+              nota={esperas == null
+                ? "Falta rodar o SQL 04_societario_esperas.sql no Supabase para este indicador aparecer."
+                : "Conta só os projetos com a tarefa \"Aguardando cliente\" no Asana. As barras mostram a média das esperas respondidas em cada mês; as em aberto contam até hoje e não entram nas barras."}>
+              {esperas != null && <Barras valores={c.s7Mes} fmt={dias} rotulos={rotulos} destaque={destaque} />}
+            </Indicador>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -457,21 +568,36 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
           <section className="border border-border rounded-lg">
             <button type="button" onClick={() => setVerTodos((v) => !v)}
               className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-foreground">
-              Marcos por projeto ({doAno.length})
+              Marcos por projeto ({filtro === "todos" ? doAno.length : `${naTabela.length} de ${doAno.length}`})
               <ChevronDown className={cn("w-4 h-4 transition-transform", verTodos && "rotate-180")} />
             </button>
+            <div className="flex flex-wrap gap-1.5 px-4 pb-3" role="group" aria-label="Filtrar projetos">
+              {FILTROS.map((f) => {
+                const n = doAno.filter((p) => passaFiltro(p, f.valor)).length;
+                return (
+                  <button key={f.valor} type="button" onClick={() => escolherFiltro(f.valor)} aria-pressed={filtro === f.valor}
+                    className={cn("h-7 px-2.5 rounded-full border text-xs transition-colors",
+                      filtro === f.valor ? "bg-primary text-primary-foreground border-primary" : "border-border text-muted-foreground hover:text-foreground")}>
+                    {f.rotulo} <span className="tabular-nums opacity-70">{n}</span>
+                  </button>
+                );
+              })}
+            </div>
             {verTodos && (
               <div className="overflow-x-auto border-t border-border">
                 <table className="w-full text-xs">
                   <thead className="text-muted-foreground">
                     <tr className="text-left">
-                      {["Projeto", "Abertura", "Kickoff", "Cronograma", "1ª entrega", "Assinatura", "Encerramento", "Com quem", "Parado"].map((h) => (
+                      {["Projeto", "Abertura", "Kickoff", "Cronograma", "1ª entrega", "Assinatura", "Encerramento", "Com quem", "Tarefa \"Aguardando cliente\"", "Parado"].map((h) => (
                         <th key={h} className="px-3 py-2 font-medium whitespace-nowrap">{h}</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {doAno.map((p) => (
+                    {naTabela.length === 0 && (
+                      <tr className="border-t border-border"><td colSpan={10} className="px-3 py-3 text-muted-foreground">Nenhum projeto neste filtro.</td></tr>
+                    )}
+                    {naTabela.map((p) => (
                       <tr key={p.projeto_gid} className="border-t border-border">
                         <td className="px-3 py-2">
                           {p.url ? <a href={p.url} target="_blank" rel="noreferrer" className="hover:underline">{nome(p)}</a> : nome(p)}
@@ -484,6 +610,12 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
                         <td className="px-3 py-2 tabular-nums">{fmtData(p.encerrado_em)}</td>
                         <td className="px-3 py-2">
                           {p.encerrado ? "—" : p.pausado ? "em espera" : p.com_quem === "cliente" ? "Cliente" : "WSA"}
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          {!ativo(p) ? "—"
+                            : p.origem_com_quem === "marcador" ? `aberta desde ${fmtData(p.aguardando_desde)}`
+                            : p.com_quem === "cliente" ? <span className="text-destructive">falta criar</span>
+                            : "—"}
                         </td>
                         <td className="px-3 py-2 tabular-nums">
                           {p.encerrado ? "—" : `${diasParado(p)} d úteis`}

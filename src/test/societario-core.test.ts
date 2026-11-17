@@ -191,3 +191,23 @@ describe("com quem está a bola", () => {
     expect(m.aguardando_desde).toBeNull();
   });
 });
+
+describe("esperas do cliente (S7)", () => {
+  it("uma espera por tarefa Aguardando cliente: respondida tem fim, aberta não", () => {
+    const m = marcosDoProjeto(projeto("2026-05-26"), [
+      t("Kickoff", { feito: "2026-05-26", prazo: "2026-05-26" }),
+      t("Aguardando cliente · retorno sobre a minuta", { inicio: "2026-06-01", feito: "2026-06-12" }),
+      t("Aguardando cliente · assinatura", { inicio: "2026-09-03", prazo: "2026-11-24" }),
+      t("FUP projeto", { feito: "2026-11-17" }),
+    ], HOJE);
+    expect(m.esperas).toHaveLength(2);
+    expect(m.esperas[0]).toMatchObject({ inicio: "2026-06-01", fim: "2026-06-12" });
+    expect(m.esperas[1]).toMatchObject({ inicio: "2026-09-03", fim: null });
+    expect(m.com_quem).toBe("cliente");
+    expect(m.aguardando_desde).toBe("2026-09-03");
+  });
+  it("Atividades Administrativas fica fora do painel", () => {
+    expect(RE_FORA_DO_FLUXO.test("WSA - SOCIETÁRIO - Atividades Administrativas")).toBe(true);
+    expect(RE_FORA_DO_FLUXO.test("Atividades Administrativas Societário")).toBe(true);
+  });
+});
