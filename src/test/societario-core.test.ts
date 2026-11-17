@@ -234,3 +234,23 @@ describe("radar de projetos fora do time", () => {
     expect(r.fora).toBe(false);
   });
 });
+
+describe("fluxo completo × sem kickoff", () => {
+  it("projeto com tarefa de kickoff ainda aberta é fluxo completo, com prazo da reunião", () => {
+    const m = marcosDoProjeto(projeto("2026-10-28"), [
+      t("E-mail Kickoff", { feito: "2026-10-29" }),
+      t("Kickoff + envio do resumo", { prazo: "2026-11-20" }),
+    ], HOJE);
+    expect(m.tipo_fluxo).toBe("completo");
+    expect(m.kickoff_em).toBeNull();
+    expect(m.kickoff_prazo).toBe("2026-11-20");
+  });
+  it("projeto sem nenhuma tarefa de kickoff é demanda sem kickoff", () => {
+    const m = marcosDoProjeto(projeto("2026-09-01"), [
+      t("Elaboração do distrato", { feito: "2026-09-02" }),
+      t("Envio para assinatura", { feito: "2026-09-03" }),
+    ], HOJE);
+    expect(m.tipo_fluxo).toBe("sem_kickoff");
+    expect(m.kickoff_previsto).toBe(false);
+  });
+});

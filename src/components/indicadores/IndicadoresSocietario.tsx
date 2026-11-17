@@ -44,6 +44,11 @@ interface Projeto {
   du_kickoff_cronograma: number | null;
   du_kickoff_primeira_entrega: number | null;
   dc_kickoff_encerramento: number | null;
+  du_abertura_primeira_entrega?: number | null;
+  dc_abertura_encerramento?: number | null;
+  tipo_fluxo?: TipoFluxo | null;
+  kickoff_previsto?: boolean | null;
+  kickoff_prazo?: string | null;
   du_sem_movimentacao: number | null;
   com_quem: "cliente" | "wsa" | null;
   origem_com_quem: "marcador" | "regra" | null;
@@ -52,6 +57,16 @@ interface Projeto {
   dias_espera_cliente: number | null;
   du_aguardando_cliente: number | null;
 }
+
+// Fluxo completo = projeto de cliente novo (nasce com tarefa de kickoff); sem kickoff = demanda pontual.
+type TipoFluxo = "completo" | "sem_kickoff";
+type FiltroTipo = "todos" | TipoFluxo;
+// Linhas gravadas antes do campo existir: decide pelo kickoff registrado
+const tipoDe = (p: { tipo_fluxo?: TipoFluxo | null; kickoff_em: string | null }): TipoFluxo =>
+  p.tipo_fluxo ?? (p.kickoff_em ? "completo" : "sem_kickoff");
+// Dias até a 1ª entrega e até o encerramento: do kickoff no fluxo completo, da abertura sem kickoff
+const duAteEntrega = (p: Projeto) => (tipoDe(p) === "completo" ? p.du_kickoff_primeira_entrega : p.du_abertura_primeira_entrega) ?? null;
+const dcAteEncerrar = (p: Projeto) => (tipoDe(p) === "completo" ? p.dc_kickoff_encerramento : p.dc_abertura_encerramento) ?? null;
 
 // Linha crua de societario_projetos (inclui quem ainda não registrou kickoff)
 interface ProjetoBase {
@@ -66,6 +81,9 @@ interface ProjetoBase {
   pausado: boolean;
   com_quem: "cliente" | "wsa" | null;
   origem_com_quem: "marcador" | "regra" | null;
+  tipo_fluxo?: TipoFluxo | null;
+  kickoff_previsto?: boolean | null;
+  kickoff_prazo?: string | null;
 }
 
 interface ForaRadar {
@@ -83,12 +101,20 @@ interface ForaRadar {
 // Marcos que o fluxo pede. Cada um só é cobrado quando já deveria existir.
 const corridos = (de: string, ate: string) => Math.round((Date.parse(ate) - Date.parse(de)) / 864e5);
 const MARCOS: { chave: string; rotulo: string; aplica: (p: ProjetoBase, hoje: string) => boolean; ok: (p: ProjetoBase) => boolean }[] = [
+  // Kickoff: só no fluxo completo, quando já foi feito ou a reunião prevista está atrasada
   { chave: "kickoff", rotulo: "Kickoff",
-    aplica: (p, h) => p.encerrado || corridos(p.aberto_em, h) > 7, ok: (p) => !!p.kickoff_em },
+    aplica: (p, h) => tipoDe(p) === "completo" && (!!p.kickoff_em || p.encerrado
+      || (p.kickoff_prazo ? p.kickoff_prazo < h : corridos(p.aberto_em, h) > 7)),
+    ok: (p) => !!p.kickoff_em },
   { chave: "cronograma", rotulo: "Cronograma",
-    aplica: (p, h) => !!p.kickoff_em && corridos(p.kickoff_em, h) > 3, ok: (p) => !!p.cronograma_em },
+    aplica: (p, h) => tipoDe(p) === "completo" && !!p.kickoff_em && corridos(p.kickoff_em, h) > 3, ok: (p) => !!p.cronograma_em },
+  // 1ª entrega: 4 semanas depois do kickoff (fluxo completo) ou da abertura (sem kickoff)
   { chave: "entrega", rotulo: "1ª entrega",
-    aplica: (p, h) => !!p.kickoff_em && (p.encerrado || corridos(p.kickoff_em, h) > 28), ok: (p) => !!p.primeira_entrega_em },
+    aplica: (p, h) => {
+      const desde = tipoDe(p) === "completo" ? p.kickoff_em : p.aberto_em;
+      return !!desde && (p.encerrado || corridos(desde, h) > 28);
+    },
+    ok: (p) => !!p.primeira_entrega_em },
   { chave: "aguardando", rotulo: "Tarefa \"Aguardando cliente\"",
     aplica: (p) => !p.encerrado && !p.pausado && p.com_quem === "cliente", ok: (p) => p.origem_com_quem === "marcador" },
 ];
@@ -330,11 +356,15 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
       return novo.de <= novo.ate ? novo : { de: novo.ate, ate: novo.de };
     });
   };
-  const [projetos, setProjetos] = useState<Projeto[]>([]);
+  const [projetosTodos, setProjetos] = useState<Projeto[]>([]);
+  const [tipo, setTipo] = useState<FiltroTipo>("todos");
+  const passaTipo = (p: { tipo_fluxo?: TipoFluxo | null; kickoff_em: string | null }) => tipo === "todos" || tipoDe(p) === tipo;
+  const projetos = useMemo(() => projetosTodos.filter(passaTipo), [projetosTodos, tipo]);
   const [documentos, setDocumentos] = useState<Documento[]>([]);
   const [estado, setEstado] = useState<"carregando" | "ok" | string>("carregando");
   const [esperas, setEsperas] = useState<Espera[] | null>(null); // null = tabela ainda não criada
-  const [base, setBase] = useState<ProjetoBase[]>([]);
+  const [baseTodos, setBase] = useState<ProjetoBase[]>([]);
+  const base = useMemo(() => baseTodos.filter(passaTipo), [baseTodos, tipo]);
   const [radar, setRadar] = useState<ForaRadar[] | null>(null);
   const [verRadar, setVerRadar] = useState(false);
   const [verTodos, setVerTodos] = useState(false);
@@ -350,7 +380,7 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
         db.from("vw_societario_projetos").select("*"),
         db.from("societario_documentos").select("id,projeto_nome,documento,produzido_em,esqueleto_validado,exigido,url"),
         db.from("vw_societario_esperas").select("id,projeto_gid,projeto_nome,tarefa,inicio,fim,url,aberta,du_espera"),
-        db.from("societario_projetos").select("projeto_gid,projeto_nome,url,aberto_em,kickoff_em,cronograma_em,primeira_entrega_em,encerrado,pausado,com_quem,origem_com_quem"),
+        db.from("societario_projetos").select("projeto_gid,projeto_nome,url,aberto_em,kickoff_em,cronograma_em,primeira_entrega_em,encerrado,pausado,com_quem,origem_com_quem,tipo_fluxo,kickoff_previsto,kickoff_prazo"),
         db.from("societario_fora_radar").select("projeto_gid,projeto_nome,url,time_nome,responsavel,tarefas_societario,tarefas_atribuidas,tarefas_documento,documentos"),
       ]);
       if (!vivo) return;
@@ -384,12 +414,13 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
 
   const c = useMemo(() => {
     const comKickoff = projetos.filter((p) => noPeriodo(p.kickoff_em));
-    const comEntrega = projetos.filter((p) => noPeriodo(p.primeira_entrega_em) && p.du_kickoff_primeira_entrega != null);
-    const encerrados = projetos.filter((p) => noPeriodo(p.encerrado_em) && p.dc_kickoff_encerramento != null);
+    const comEntrega = projetos.filter((p) => noPeriodo(p.primeira_entrega_em) && duAteEntrega(p) != null);
+    const encerrados = projetos.filter((p) => noPeriodo(p.encerrado_em) && dcAteEncerrar(p) != null);
     const docs = documentos.filter((d) => d.exigido && noPeriodo(d.produzido_em));
     const comCronograma = comKickoff.filter((p) => p.du_kickoff_cronograma != null);
     const parados = projetos
-      .filter((p) => !p.encerrado && p.kickoff_em && diasParado(p) > LIMITE_PARADO)
+      // fluxo completo entra depois do kickoff; sem kickoff, desde a abertura
+      .filter((p) => !p.encerrado && (p.kickoff_em || tipoDe(p) === "sem_kickoff") && diasParado(p) > LIMITE_PARADO)
       .sort((a, b) => diasParado(b) - diasParado(a));
     const pctEsq = (xs: Documento[]) => (xs.length ? (100 * xs.filter((d) => d.esqueleto_validado).length) / xs.length : null);
     return {
@@ -399,7 +430,7 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
       paradosWsa: parados.filter((p) => !p.pausado && p.com_quem !== "cliente"),
       pausados: parados.filter((p) => p.pausado),
       esperaPct: (() => {
-        const total = encerrados.reduce((s, p) => s + (p.dc_kickoff_encerramento ?? 0), 0);
+        const total = encerrados.reduce((s, p) => s + (dcAteEncerrar(p) ?? 0), 0);
         const espera = encerrados.reduce((s, p) => s + (p.dias_espera_cliente ?? 0), 0);
         return total > 0 && espera > 0 ? (100 * espera) / total : null;
       })(),
@@ -409,12 +440,14 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
       s2: media(comCronograma.map((p) => p.du_kickoff_cronograma)),
       s2Meta: comCronograma.filter((p) => (p.du_kickoff_cronograma ?? 99) <= META_CRONOGRAMA).length,
       s2Mes: porMes(comCronograma, (p) => p.kickoff_em, (xs) => media(xs.map((p) => p.du_kickoff_cronograma))),
-      s3: media(comEntrega.map((p) => p.du_kickoff_primeira_entrega)),
-      s3Mes: porMes(comEntrega, (p) => p.primeira_entrega_em, (xs) => media(xs.map((p) => p.du_kickoff_primeira_entrega))),
+      s3: media(comEntrega.map(duAteEntrega)),
+      s3Mes: porMes(comEntrega, (p) => p.primeira_entrega_em, (xs) => media(xs.map(duAteEntrega))),
+      s3SemKickoff: comEntrega.filter((p) => tipoDe(p) === "sem_kickoff").length,
       s4: pctEsq(docs),
       s4Mes: porMes(docs, (d) => d.produzido_em, pctEsq),
-      s5: media(encerrados.map((p) => p.dc_kickoff_encerramento)),
-      s5Mes: porMes(encerrados, (p) => p.encerrado_em, (xs) => media(xs.map((p) => p.dc_kickoff_encerramento))),
+      s5: media(encerrados.map(dcAteEncerrar)),
+      s5Mes: porMes(encerrados, (p) => p.encerrado_em, (xs) => media(xs.map(dcAteEncerrar))),
+      s5SemKickoff: encerrados.filter((p) => tipoDe(p) === "sem_kickoff").length,
       semEsqueleto: docs.filter((d) => !d.esqueleto_validado).sort((a, b) => b.produzido_em.localeCompare(a.produzido_em)),
       ...(() => {
         // S7: só esperas de projetos que estão no painel
@@ -447,12 +480,16 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
       .sort((a, b) => b.falta.length - a.falta.length || (a.p.projeto_nome ?? "").localeCompare(b.p.projeto_nome ?? ""));
     const total = porMarco.reduce((s, m) => s + m.total, 0);
     const ok = porMarco.reduce((s, m) => s + m.ok, 0);
-    return { inicio, projetos: doPeriodo.length, porMarco, faltando, pct: total ? (100 * ok) / total : null, total, ok };
+    const semKickoff = doPeriodo.filter((p) => tipoDe(p) === "sem_kickoff")
+      .sort((a, b) => b.aberto_em.localeCompare(a.aberto_em));
+    return { inicio, projetos: doPeriodo.length, porMarco, faltando, semKickoff, pct: total ? (100 * ok) / total : null, total, ok };
   }, [base, de, ate]);
 
+  // Data de referência: kickoff (fluxo completo) ou abertura (sem kickoff e kickoff ainda não feito)
+  const refData = (p: Projeto) => p.kickoff_em ?? p.aberto_em;
   const doAno = projetos
-    .filter((p) => noPeriodo(p.kickoff_em) || (!p.encerrado && p.kickoff_em && p.kickoff_em < de))
-    .sort((a, b) => (b.kickoff_em ?? "").localeCompare(a.kickoff_em ?? ""));
+    .filter((p) => noPeriodo(refData(p)) || (!p.encerrado && refData(p) < de))
+    .sort((a, b) => refData(b).localeCompare(refData(a)));
   const naTabela = doAno.filter((p) => passaFiltro(p, filtro));
 
   return (
@@ -466,6 +503,14 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <PopAnexo area="societario" titulo="Fluxo de Societário" />
+          <Select value={tipo} onValueChange={(v) => setTipo(v as FiltroTipo)}>
+            <SelectTrigger className="w-[190px]" aria-label="Tipo de projeto"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todos">Todos os projetos</SelectItem>
+              <SelectItem value="completo">Fluxo completo (cliente novo)</SelectItem>
+              <SelectItem value="sem_kickoff">Sem kickoff (pontual)</SelectItem>
+            </SelectContent>
+          </Select>
           <Select value={preset} onValueChange={(v) => escolherPreset(v as Preset)}>
             <SelectTrigger className="w-[170px]" aria-label="Período"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -566,9 +611,9 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
                 </HoverCard>
               )}
               detalhe={ader.total
-                ? `${ader.ok} de ${ader.total} marcos registrados · ${plural(ader.projetos, "projeto aberto", "projetos abertos")} desde ${fmtDataCompleta(ader.inicio)} · ${plural(ader.faltando.length, "com pendência", "com pendência")}`
+                ? `${ader.ok} de ${ader.total} marcos registrados · ${plural(ader.projetos, "projeto aberto", "projetos abertos")} desde ${fmtDataCompleta(ader.inicio)} · ${ader.faltando.length} com pendência`
                 : "Nenhum projeto aberto no período"}
-              nota={`Mostra quanto dá para confiar nos outros indicadores: eles leem os marcos do Asana. Cada marco só é cobrado quando já deveria existir: kickoff 7 dias depois da abertura, cronograma 3 dias depois do kickoff, 1ª entrega 4 semanas depois do kickoff, tarefa "Aguardando cliente" quando a bola está com o cliente. Conta projetos abertos a partir de ${fmtDataCompleta(FLUXO_DESDE)}, inclusive os que ainda não aparecem nos outros indicadores por falta de kickoff.`}>
+              nota={`Mostra quanto dá para confiar nos outros indicadores: eles leem os marcos do Asana. Cada marco só é cobrado quando já deveria existir: kickoff quando a reunião prevista passou, cronograma 3 dias depois do kickoff, 1ª entrega 4 semanas depois do kickoff (ou da abertura, sem kickoff), tarefa "Aguardando cliente" quando a bola está com o cliente. Projeto sem nenhuma tarefa de kickoff é tratado como demanda sem kickoff: não é cobrado kickoff nem cronograma. Conta projetos abertos a partir de ${fmtDataCompleta(FLUXO_DESDE)}.`}>
               {ader.total > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-x-6 gap-y-3 mt-4">
                   {ader.porMarco.map((m) => (
@@ -585,12 +630,37 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
                   ))}
                 </div>
               )}
+              {ader.semKickoff.length > 0 && (
+                <HoverCard openDelay={100} closeDelay={150}>
+                  <HoverCardTrigger asChild>
+                    <p className="text-xs text-muted-foreground mt-4 cursor-help">
+                      <span className="underline decoration-dotted underline-offset-2">
+                        {plural(ader.semKickoff.length, "projeto tratado", "projetos tratados")} como sem kickoff
+                      </span>{" "}
+                      (sem nenhuma tarefa de kickoff). Se algum for cliente novo, falta criar a tarefa de kickoff no Asana.
+                    </p>
+                  </HoverCardTrigger>
+                  <HoverCardContent align="start" className="w-[26rem] p-0 font-sans tracking-normal">
+                    <p className="px-4 pt-3 pb-2 text-xs font-medium text-foreground">Projetos sem tarefa de kickoff</p>
+                    <ul className="max-h-72 overflow-y-auto border-t border-border">
+                      {ader.semKickoff.map((p) => (
+                        <li key={p.projeto_gid} className="px-4 py-2 border-b border-border last:border-0 leading-snug">
+                          {p.url ? (
+                            <a href={p.url} target="_blank" rel="noreferrer" className="text-xs text-foreground hover:underline">{nome(p)}</a>
+                          ) : <span className="text-xs text-foreground">{nome(p)}</span>}
+                          <p className="text-[11px] text-muted-foreground font-normal mt-0.5">aberto em {fmtData(p.aberto_em)}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </HoverCardContent>
+                </HoverCard>
+              )}
             </Indicador>
 
             <Indicador codigo="S1" nome="Abertura → kickoff" valor={c.s1 == null ? "—" : `${dias(c.s1)} d`}
               detalhe={c.comKickoff.length
                 ? `dias úteis em média · ${c.s1Meta} de ${plural(c.comKickoff.length, "projeto", "projetos")} dentro da meta de ${META_KICKOFF}`
-                : "Nenhum kickoff no período"}
+                : tipo === "sem_kickoff" ? "Não se aplica a projetos sem kickoff" : "Nenhum kickoff no período"}
               nota="Da abertura do projeto no Asana (assinatura do contrato) até a reunião de kickoff.">
               <Barras valores={c.s1Mes} fmt={dias} rotulos={rotulos} destaque={destaque} />
             </Indicador>
@@ -598,17 +668,21 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
             <Indicador codigo="S2" nome="Kickoff → cronograma macro" valor={c.s2 == null ? "—" : `${dias(c.s2)} d`}
               detalhe={c.comCronograma.length
                 ? `dias úteis em média · ${c.s2Meta} de ${c.comCronograma.length} dentro da meta de ${META_CRONOGRAMA}`
-                : "Nenhum cronograma registrado no período"}
+                : tipo === "sem_kickoff" ? "Não se aplica a projetos sem kickoff" : "Nenhum cronograma registrado no período"}
               nota={c.comKickoff.length > c.comCronograma.length
                 ? `${plural(c.comKickoff.length - c.comCronograma.length, "projeto com kickoff no período não tem", "projetos com kickoff no período não têm")} tarefa de cronograma no Asana.`
                 : null}>
               <Barras valores={c.s2Mes} fmt={dias} rotulos={rotulos} destaque={destaque} />
             </Indicador>
 
-            <Indicador codigo="S3" nome="Kickoff → 1ª entrega" valor={c.s3 == null ? "—" : `${dias(c.s3)} d`}
+            <Indicador codigo="S3" nome={tipo === "sem_kickoff" ? "Abertura → 1ª entrega" : tipo === "completo" ? "Kickoff → 1ª entrega" : "Até a 1ª entrega"}
+              valor={c.s3 == null ? "—" : `${dias(c.s3)} d`}
               detalhe={c.comEntrega.length
                 ? `dias úteis em média · ${plural(c.comEntrega.length, "projeto", "projetos")} com 1ª minuta entregue no período`
-                : "Nenhuma primeira entrega no período"}>
+                : "Nenhuma primeira entrega no período"}
+              nota={tipo === "todos" && c.s3SemKickoff
+                ? `Conta do kickoff no fluxo completo e da abertura nos ${plural(c.s3SemKickoff, "projeto", "projetos")} sem kickoff.`
+                : null}>
               <Barras valores={c.s3Mes} fmt={dias} rotulos={rotulos} destaque={destaque} />
             </Indicador>
 
@@ -620,12 +694,14 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
               <Barras valores={c.s4Mes} fmt={pct} max={100} rotulos={rotulos} destaque={destaque} />
             </Indicador>
 
-            <Indicador codigo="S5" nome="Kickoff → encerramento" valor={c.s5 == null ? "—" : `${dias(c.s5)} d`}
+            <Indicador codigo="S5" nome={tipo === "sem_kickoff" ? "Abertura → encerramento" : tipo === "completo" ? "Kickoff → encerramento" : "Até o encerramento"}
+              valor={c.s5 == null ? "—" : `${dias(c.s5)} d`}
               detalhe={c.encerrados.length
                 ? `dias corridos em média · ${plural(c.encerrados.length, "projeto encerrado", "projetos encerrados")} no período`
                 : "Nenhum projeto encerrado no período"}
               nota={[
                 "Encerramento = tarefa de fechamento concluída ou projeto concluído no Asana.",
+                tipo === "todos" && c.s5SemKickoff ? `Nos ${plural(c.s5SemKickoff, "projeto", "projetos")} sem kickoff, conta da abertura.` : null,
                 c.esperaPct != null ? `${pct(c.esperaPct)} desse tempo foi esperando o cliente (tarefas "Aguardando cliente").` : null,
               ].filter(Boolean).join(" ")}>
               <Barras valores={c.s5Mes} fmt={dias} rotulos={rotulos} destaque={destaque} />
@@ -741,22 +817,26 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
                 <table className="w-full text-xs">
                   <thead className="text-muted-foreground">
                     <tr className="text-left">
-                      {["Projeto", "Abertura", "Kickoff", "Cronograma", "1ª entrega", "Assinatura", "Encerramento", "Com quem", "Tarefa \"Aguardando cliente\"", "Parado"].map((h) => (
+                      {["Projeto", "Fluxo", "Abertura", "Kickoff", "Cronograma", "1ª entrega", "Assinatura", "Encerramento", "Com quem", "Tarefa \"Aguardando cliente\"", "Parado"].map((h) => (
                         <th key={h} className="px-3 py-2 font-medium whitespace-nowrap">{h}</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
                     {naTabela.length === 0 && (
-                      <tr className="border-t border-border"><td colSpan={10} className="px-3 py-3 text-muted-foreground">Nenhum projeto neste filtro.</td></tr>
+                      <tr className="border-t border-border"><td colSpan={11} className="px-3 py-3 text-muted-foreground">Nenhum projeto neste filtro.</td></tr>
                     )}
                     {naTabela.map((p) => (
                       <tr key={p.projeto_gid} className="border-t border-border">
                         <td className="px-3 py-2">
                           {p.url ? <a href={p.url} target="_blank" rel="noreferrer" className="hover:underline">{nome(p)}</a> : nome(p)}
                         </td>
+                        <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">{tipoDe(p) === "completo" ? "Completo" : "Sem kickoff"}</td>
                         <td className="px-3 py-2 tabular-nums">{fmtData(p.aberto_em)}</td>
-                        <td className="px-3 py-2 tabular-nums">{fmtData(p.kickoff_em)}</td>
+                        <td className="px-3 py-2 tabular-nums">
+                          {tipoDe(p) === "sem_kickoff" ? "não se aplica"
+                            : p.kickoff_em ? fmtData(p.kickoff_em) : p.kickoff_prazo ? `previsto ${fmtData(p.kickoff_prazo)}` : "—"}
+                        </td>
                         <td className="px-3 py-2 tabular-nums">{fmtData(p.cronograma_em)}</td>
                         <td className="px-3 py-2 tabular-nums">{fmtData(p.primeira_entrega_em)}</td>
                         <td className="px-3 py-2 tabular-nums">{fmtData(p.assinatura_em)}</td>

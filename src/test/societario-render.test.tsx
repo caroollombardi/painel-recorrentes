@@ -69,4 +69,10 @@ describe("render societário", () => {
     expect(screen.getByText("J8 IMÓVEIS - Modelo das Unidades J8 - Ato")).toBeTruthy();
     expect(screen.getByText(/19 de 23 tarefas com o time de Societário/)).toBeTruthy();
   });
+
+  it("S0 lista os projetos tratados como sem kickoff", async () => {
+    render(<IndicadoresSocietario />);
+    await waitFor(() => expect(screen.getByText("Aderência ao fluxo")).toBeTruthy());
+    expect(screen.getByText(/2 projetos tratados/)).toBeTruthy();   // SEM KICKOFF LTDA e NOVO
+  });
 });

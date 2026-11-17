@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
-  marcosDoProjeto, RE_FORA_DO_FLUXO, classificarRadar, type SocProjeto, type SocTask,
+  marcosDoProjeto, RE_FORA_DO_FLUXO, FLUXO_DESDE, classificarRadar, type SocProjeto, type SocTask,
 } from "./_lib/societario-core.js";
 
 // =====================================================================
@@ -26,7 +26,7 @@ const DIAS_PADRAO = 400;
 const PARALELO = 8;
 const ORCAMENTO_MS = 40_000;            // para antes do limite de 60 s da Vercel
 // Sobe quando o cálculo muda: projetos gravados com versão menor são relidos (aos poucos, dentro do orçamento).
-const VERSAO_CALCULO = 2;
+const VERSAO_CALCULO = 3;
 const TIME_SOCIETARIO = "1211438987886766";   // WSA - SOCIETÁRIO
 const TAG_SOCIETARIO = "1209784987429990";    // WSA - Societário
 // Times das outras áreas: quem está neles não conta como "advogado só de Societário" no radar
@@ -228,8 +228,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const tarefas: SocTask[] = await paginado(`/projects/${p.gid}/tasks`, { opt_fields: OPT_TAREFA }, PAT!);
         const m = marcosDoProjeto(p, tarefas);
         const { documentos, esperas, ...marcos } = m;
-        // Só entra no indicador quem segue o fluxo: tem kickoff ou esqueleto registrado.
-        const noFluxo = !!m.kickoff_em || documentos.length > 0;
+        // Entra no painel: tem kickoff (previsto ou feito) ou esqueleto registrado, ou foi aberto depois
+        // que o fluxo passou a valer (aí entra mesmo sem kickoff, como "sem kickoff").
+        const noFluxo = !!m.kickoff_em || m.kickoff_previsto || documentos.length > 0 || m.aberto_em >= FLUXO_DESDE;
         lidos.push(p.gid);
         linhasProjeto.push({
           projeto_gid: p.gid,

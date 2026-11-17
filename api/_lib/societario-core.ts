@@ -54,6 +54,8 @@ export type TipoDocumento =
 
 // Esqueleto passou a ser exigido a partir desta data; documentos anteriores ficam fora do indicador.
 export const ESQUELETO_DESDE = "2026-07-15";
+// A partir desta data o fluxo vale: projetos sem kickoff abertos depois dela também entram no painel.
+export const FLUXO_DESDE = "2026-07-15";
 
 export const norm = (s?: string | null) =>
   (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
@@ -76,6 +78,9 @@ export const isKickoff = (t: SocTask) => {
   const n = norm(t.name);
   return /kick\s*-?\s*off/.test(n) && !/^(agendar|e-?mail)/.test(n);
 };
+// Qualquer tarefa de kickoff (inclusive "E-mail Kickoff", "Agendar kickoff"), aberta ou concluída:
+// todo projeto de cliente novo nasce com ela. Projeto sem nenhuma é demanda sem kickoff.
+export const isKickoffPrevisto = (t: SocTask) => /kick ?off/.test(norm(t.name));
 export const isCronograma = (t: SocTask) => /cronograma/.test(norm(t.name));
 export const isEsqueleto = (t: SocTask) => /esqueleto/.test(norm(t.name));
 export const isValidacaoEsqueleto = (t: SocTask) =>
@@ -141,6 +146,9 @@ export interface MarcosProjeto {
   fups: number;
   ultimo_fup_em: string | null;
   tarefas: number;
+  kickoff_previsto: boolean;           // tem tarefa de kickoff (aberta ou concluída)
+  kickoff_prazo: string | null;        // prazo da reunião de kickoff ainda não feita
+  tipo_fluxo: "completo" | "sem_kickoff";
   com_quem: "cliente" | "wsa";
   origem_com_quem: "marcador" | "regra";
   aguardando_desde: string | null;     // desde quando a bola está com o cliente
@@ -167,6 +175,9 @@ export function marcosDoProjeto(p: SocProjeto, todas: SocTask[], hoje = dataLoca
   const kickoff_em = minData(
     feitas.filter(isKickoff).map((t) => minData([t.due_on && t.due_on <= hoje ? t.due_on : null, concluidaEm(t)])),
   );
+  const kickoff_previsto = tarefas.some(isKickoffPrevisto);
+  const kickoff_prazo = kickoff_em ? null
+    : minData(tarefas.filter((t) => !t.completed && isKickoff(t)).map((t) => t.due_on ?? null));
   const cronograma_em = minData(feitas.filter(isCronograma).map(concluidaEm));
   const entregas = feitas.filter(isEntrega);
   const encerramento = minData(feitas.filter(isEncerramento).map(concluidaEm));
@@ -256,6 +267,9 @@ export function marcosDoProjeto(p: SocProjeto, todas: SocTask[], hoje = dataLoca
     fups: fups.length,
     ultimo_fup_em: maxData(fups.filter((t) => t.completed).map(concluidaEm)),
     tarefas: tarefas.length,
+    kickoff_previsto,
+    kickoff_prazo,
+    tipo_fluxo: kickoff_previsto ? "completo" : "sem_kickoff",
     com_quem,
     origem_com_quem,
     aguardando_desde,
