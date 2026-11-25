@@ -68,7 +68,8 @@ export async function fetchDashboardDataFromAsana(clientNames: string[]): Promis
   });
 
   const rawProvisoes = (result.provisoes ?? []) as RawProvisao[];
-  return buildDashboardDataFromRecords(records, rawProvisoes);
+  const semProjeto = new Set((result.clientesSemProjeto ?? []) as string[]);
+  return buildDashboardDataFromRecords(records, rawProvisoes, clientNames, semProjeto);
 }
 
 /**
@@ -133,9 +134,20 @@ const novoAcc = (hourlyRate: number): LawyerAcc => ({
   hours: 0, hourlyRate, value: 0, tasks: [], horasProv: 0, valorProv: 0, provTasks: [],
 });
 
-function buildDashboardDataFromRecords(records: TaskRecord[], rawProvisoes: RawProvisao[] = []): DashboardData {
+function buildDashboardDataFromRecords(
+  records: TaskRecord[],
+  rawProvisoes: RawProvisao[] = [],
+  todosClientes: string[] = [],
+  semProjeto: Set<string> = new Set(),
+): DashboardData {
   const clientMap = new Map<string, Map<string, LawyerAcc>>();
   const semEstimativa = new Map<string, number>();
+
+  // Todo cliente recorrente do cadastro entra na tabela, mesmo sem nenhuma
+  // hora lançada nem tarefa aberta no mês (aparece com 0 h e crédito cheio).
+  todosClientes.forEach((nome) => {
+    if (!clientMap.has(nome)) clientMap.set(nome, new Map());
+  });
 
   records.forEach((record) => {
     if (!clientMap.has(record.project)) clientMap.set(record.project, new Map());
@@ -268,10 +280,11 @@ function buildDashboardDataFromRecords(records: TaskRecord[], rawProvisoes: RawP
       horasProvisionadas: round2(clientHorasProv),
       valorProvisionado: round2(clientValorProv),
       tarefasSemEstimativa: semEstimativa.get(project) ?? 0,
+      semProjetoAsana: semProjeto.has(project),
     });
   });
 
-  clients.sort((a, b) => b.valorMensal - a.valorMensal);
+  clients.sort((a, b) => b.valorMensal - a.valorMensal || a.project.localeCompare(b.project, "pt-BR"));
 
   const avgHourlyRate = totalHoras > 0 ? totalValor / totalHoras : 0;
 

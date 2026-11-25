@@ -85,6 +85,8 @@ export interface ClientData {
   valorProvisionado?: number;
   /** Tarefas abertas com prazo no mês, mas sem horas estimadas no Asana. */
   tarefasSemEstimativa?: number;
+  /** Cliente do cadastro sem projeto ativo no Asana com o mesmo nome. */
+  semProjetoAsana?: boolean;
 }
 
 export interface DashboardData {

@@ -187,6 +187,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     );
 
     const jobs: { project: AsanaProject; clientName: string }[] = [];
+    // Clientes do cadastro sem nenhum projeto ativo no Asana com o mesmo nome:
+    // voltam na resposta para o painel avisar, em vez de sumirem calados.
+    const clientesSemProjeto: string[] = [];
     for (const clientName of clientNames) {
       const key = clientName.trim().toUpperCase();
       const searchKeys = [key, ...(CLIENT_ALIASES[key] ?? [])];
@@ -195,6 +198,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const pKey = p.name.split(" - ")[0].trim().toUpperCase();
         return searchKeys.some((sk) => pKey === sk || sk.startsWith(pKey) || pKey.startsWith(sk));
       });
+      if (matching.length === 0) clientesSemProjeto.push(clientName);
       for (const p of matching) jobs.push({ project: p, clientName });
     }
 
@@ -243,6 +247,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       generatedAt: new Date().toISOString(),
       clientsSearched: clientNames.length,
       projectsFound: jobs.length,
+      clientesSemProjeto,
       records: perJob.flatMap((j) => j.records),
       provisoes: perJob.flatMap((j) => j.provisoes),
     });

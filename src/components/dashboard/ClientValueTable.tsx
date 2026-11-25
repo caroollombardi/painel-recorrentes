@@ -256,6 +256,14 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
               <span className="text-xs font-normal text-muted-foreground">
                 {client.lawyers.length} advogado{client.lawyers.length !== 1 ? 's' : ''}
               </span>
+              {client.semProjetoAsana && (
+                <span
+                  className="text-[10px] px-1.5 py-0.5 rounded bg-warning/10 text-warning-foreground border border-warning/50"
+                  title="Nenhum projeto ativo no Asana com o nome deste cliente — confira o nome do projeto no Asana"
+                >
+                  Sem projeto no Asana
+                </span>
+              )}
               {isAvulso && (
                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground border border-border">
                   Avulso
