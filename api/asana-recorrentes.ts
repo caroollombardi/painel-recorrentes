@@ -204,6 +204,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const monthKey = currentMonthKey();
 
+    // Projetos que o Asana não conseguiu devolver (limite de uso, timeout etc.).
+    // Antes o erro era engolido e o cliente sumia do painel sem aviso.
+    const falhas: { cliente: string; projeto: string; erro: string }[] = [];
+
     const perJob = await mapWithConcurrency(jobs, CONCURRENCY, async (job): Promise<{ records: RawRecord[]; provisoes: ProvisaoRecord[] }> => {
       try {
         const tasks = await asanaGetAll<AsanaTask>(
@@ -238,7 +242,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           }));
 
         return { records, provisoes };
-      } catch {
+      } catch (err: unknown) {
+        const erro = err instanceof Error ? err.message : String(err);
+        console.error(`asana-recorrentes: falha no projeto ${job.project.name}:`, erro);
+        falhas.push({ cliente: job.clientName, projeto: job.project.name, erro });
         return { records: [], provisoes: [] };
       }
     });
@@ -248,6 +255,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       clientsSearched: clientNames.length,
       projectsFound: jobs.length,
       clientesSemProjeto,
+      falhas,
       records: perJob.flatMap((j) => j.records),
       provisoes: perJob.flatMap((j) => j.provisoes),
     });

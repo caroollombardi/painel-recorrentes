@@ -69,7 +69,10 @@ export async function fetchDashboardDataFromAsana(clientNames: string[]): Promis
 
   const rawProvisoes = (result.provisoes ?? []) as RawProvisao[];
   const semProjeto = new Set((result.clientesSemProjeto ?? []) as string[]);
-  return buildDashboardDataFromRecords(records, rawProvisoes, clientNames, semProjeto);
+  const falhas = (result.falhas ?? []) as { cliente: string }[];
+  const comErro = new Set(falhas.map((f) => f.cliente));
+  const data = buildDashboardDataFromRecords(records, rawProvisoes, clientNames, semProjeto, comErro);
+  return data;
 }
 
 /**
@@ -139,6 +142,7 @@ function buildDashboardDataFromRecords(
   rawProvisoes: RawProvisao[] = [],
   todosClientes: string[] = [],
   semProjeto: Set<string> = new Set(),
+  comErro: Set<string> = new Set(),
 ): DashboardData {
   const clientMap = new Map<string, Map<string, LawyerAcc>>();
   const semEstimativa = new Map<string, number>();
@@ -281,6 +285,7 @@ function buildDashboardDataFromRecords(
       valorProvisionado: round2(clientValorProv),
       tarefasSemEstimativa: semEstimativa.get(project) ?? 0,
       semProjetoAsana: semProjeto.has(project),
+      erroAsana: comErro.has(project),
     });
   });
 

@@ -87,6 +87,11 @@ export interface ClientData {
   tarefasSemEstimativa?: number;
   /** Cliente do cadastro sem projeto ativo no Asana com o mesmo nome. */
   semProjetoAsana?: boolean;
+  /**
+   * O Asana não devolveu um ou mais projetos deste cliente nesta atualização:
+   * as horas mostradas podem estar incompletas.
+   */
+  erroAsana?: boolean;
 }
 
 export interface DashboardData {

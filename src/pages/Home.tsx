@@ -86,10 +86,22 @@ export function Home({ onDataUpdate, hasData }: HomeProps) {
       onDataUpdate(data, "asana-sync");
       setLastUpdate(new Date());
       setImportResult({ clients: true });
-      toast({
-        title: "Dados atualizados do Asana",
-        description: `${data.clients.length} cliente(s) recalculado(s) com base no mês atual.`,
-      });
+      const incompletos = data.clients.filter((c) => c.erroAsana).map((c) => c.project);
+      const semProjeto = data.clients.filter((c) => c.semProjetoAsana).map((c) => c.project);
+      if (incompletos.length > 0) {
+        toast({
+          title: "Atualização incompleta",
+          description: `O Asana não devolveu os dados de: ${incompletos.join(", ")}. Aguarde 1 minuto e atualize de novo.`,
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: "Dados atualizados do Asana",
+          description:
+            `${data.clients.length} cliente(s) recalculado(s) com base no mês atual.` +
+            (semProjeto.length > 0 ? ` Sem projeto no Asana: ${semProjeto.join(", ")}.` : ""),
+        });
+      }
     } catch (error) {
       console.error("Error syncing from Asana:", error);
       toast({

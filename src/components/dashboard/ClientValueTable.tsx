@@ -256,6 +256,14 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
               <span className="text-xs font-normal text-muted-foreground">
                 {client.lawyers.length} advogado{client.lawyers.length !== 1 ? 's' : ''}
               </span>
+              {client.erroAsana && (
+                <span
+                  className="text-[10px] px-1.5 py-0.5 rounded bg-destructive/10 text-destructive border border-destructive/50"
+                  title="O Asana não devolveu os dados deste cliente nesta atualização (geralmente limite de uso). As horas podem estar incompletas — atualize de novo em 1 minuto."
+                >
+                  Dados incompletos
+                </span>
+              )}
               {client.semProjetoAsana && (
                 <span
                   className="text-[10px] px-1.5 py-0.5 rounded bg-warning/10 text-warning-foreground border border-warning/50"
