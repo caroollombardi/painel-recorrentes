@@ -215,6 +215,10 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
   const projetosComEntrega = new Set(entreguesNoMes.map((d) => d.projeto_nome ?? d.task_gid)).size;
   const entregasEmAberto = entregas.filter((d) => !d.concluida).length;
   const mesCorrente = mes === mesAtual();
+  // C1 · apoio: entregas do mês concluídas até a data agendada (due date) no Asana
+  const comAgenda = entreguesNoMes.filter((d) => d.prazo);
+  const dentroDaAgenda = comAgenda.filter((d) => d.entregue_em! <= d.prazo!).length;
+  const semAgenda = entreguesNoMes.length - comAgenda.length;
   const porPessoa: [string, number][] = (() => {
     if (!responsaveis || responsaveis === "erro") return [];
     const cont = new Map<string, number>();
@@ -267,6 +271,22 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-px bg-border border border-border rounded-lg overflow-hidden">
             <Indicador codigo="C1" nome="Entregas dentro de 5 dias úteis" valor={pct(atual.c1_pct_no_prazo)}
               detalhe={atual.entregas ? `${atual.entregas_no_prazo} de ${atual.entregas} entregas` : "Nenhuma entrega no mês"}>
+              {entreguesNoMes.length > 0 && (
+                <div className="mt-3 rounded-md bg-muted/50 px-3 py-2">
+                  <p className="text-[11px] text-muted-foreground">Dentro do prazo agendado no Asana</p>
+                  <p className="text-sm font-semibold tabular-nums text-foreground">
+                    {dentroDaAgenda} de {entreguesNoMes.length} entregas
+                    <span className="font-normal text-muted-foreground"> · {pct((dentroDaAgenda / entreguesNoMes.length) * 100)}</span>
+                  </p>
+                  {semAgenda > 0 && (
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      {semAgenda === 1
+                        ? "1 entrega sem data agendada, contada fora do prazo agendado"
+                        : `${semAgenda} entregas sem data agendada, contadas fora do prazo agendado`}
+                    </p>
+                  )}
+                </div>
+              )}
               <Tendencia serie={serie} campo="c1_pct_no_prazo" mes={mes} max={100} fmt={pct} />
             </Indicador>
 
