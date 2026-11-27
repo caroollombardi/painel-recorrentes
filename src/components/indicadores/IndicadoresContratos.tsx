@@ -155,6 +155,7 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
   const [entregas, setEntregas] = useState<Entrega[]>([]);
   const [projetos, setProjetos] = useState<Projeto[]>([]);
   const [estado, setEstado] = useState<"carregando" | "ok" | string>("carregando");
+  const [responsaveis, setResponsaveis] = useState<Record<string, string | null> | "erro" | null>(null);
 
   useEffect(() => {
     let vivo = true;
@@ -182,6 +183,24 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
     return () => { vivo = false; };
   }, [versao]);
 
+  // Responsável de cada Entrega Externa concluída no mês escolhido (para o total por pessoa no C5).
+  // Consulta separada: se falhar, os indicadores continuam aparecendo, só sem a divisão por pessoa.
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      setResponsaveis(null);
+      const db = supabase as any;
+      const { data, error } = await db.from("contratos_tarefas")
+        .select("task_gid,responsavel")
+        .eq("tipo", "entrega")
+        .gte("concluida_em", mes)
+        .lt("concluida_em", somaMes(mes, 1));
+      if (!vivo) return;
+      setResponsaveis(error ? "erro" : Object.fromEntries((data ?? []).map((r: any) => [r.task_gid, r.responsavel])));
+    })();
+    return () => { vivo = false; };
+  }, [versao, mes]);
+
   const serie = useMemo(() => {
     const porMes = Object.fromEntries(mensal.map((r) => [r.mes, r]));
     return Array.from({ length: 6 }, (_, i) => somaMes(mes, i - 5)).map((k) => porMes[k] ?? { mes: k });
@@ -196,6 +215,16 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
   const projetosComEntrega = new Set(entreguesNoMes.map((d) => d.projeto_nome ?? d.task_gid)).size;
   const entregasEmAberto = entregas.filter((d) => !d.concluida).length;
   const mesCorrente = mes === mesAtual();
+  const porPessoa: [string, number][] = (() => {
+    if (!responsaveis || responsaveis === "erro") return [];
+    const cont = new Map<string, number>();
+    for (const d of entreguesNoMes) {
+      const nome = responsaveis[d.task_gid] || "Sem responsável";
+      cont.set(nome, (cont.get(nome) ?? 0) + 1);
+    }
+    return [...cont.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  })();
+  const topoPessoa = Math.max(1, ...porPessoa.map(([, n]) => n));
 
   const foraDoPrazo = entregas.filter((d) => d.entregue_em?.startsWith(mes.slice(0, 7)) && d.no_prazo === false);
   const comRetrabalho = projetos
@@ -236,7 +265,7 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
       {estado === "ok" && (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-px bg-border border border-border rounded-lg overflow-hidden">
-            <Indicador codigo="C1" nome="Entregas no prazo" valor={pct(atual.c1_pct_no_prazo)}
+            <Indicador codigo="C1" nome="Entregas dentro de 5 dias úteis" valor={pct(atual.c1_pct_no_prazo)}
               detalhe={atual.entregas ? `${atual.entregas_no_prazo} de ${atual.entregas} entregas` : "Nenhuma entrega no mês"}>
               <Tendencia serie={serie} campo="c1_pct_no_prazo" mes={mes} max={100} fmt={pct} />
             </Indicador>
@@ -287,13 +316,33 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
                 mesCorrente ? `${plural(entregasEmAberto, "entrega em aberto", "entregas em aberto")} hoje.` : null,
               ].filter(Boolean).join(" ")}>
               <Tendencia serie={serie} campo="entregas" mes={mes} fmt={(v) => num(v)} />
+              {entreguesNoMes.length > 0 && (
+                <div className="mt-4 pt-3 border-t border-border">
+                  <p className="text-[11px] font-medium text-muted-foreground mb-2">Por pessoa em {fmtMes(mes)}</p>
+                  {responsaveis === null && <p className="text-xs text-muted-foreground">Carregando…</p>}
+                  {responsaveis === "erro" && <p className="text-xs text-muted-foreground">Não foi possível ler os responsáveis.</p>}
+                  <ul className="space-y-1.5">
+                    {porPessoa.map(([nome, n]) => (
+                      <li key={nome} className="text-xs" title={nome}>
+                        <div className="flex justify-between gap-2">
+                          <span className="truncate text-foreground">{nome}</span>
+                          <span className="tabular-nums text-muted-foreground">{n}</span>
+                        </div>
+                        <div className="h-1 mt-1 rounded-full bg-muted overflow-hidden">
+                          <div className="h-full bg-primary" style={{ width: `${(n / topoPessoa) * 100}%` }} />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </Indicador>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <ListaEntregas
-              titulo={`Entregues fora do prazo em ${fmtMes(mes)}`}
-              vazio="Nenhuma entrega fora do prazo neste mês."
+              titulo={`Entregues depois de 5 dias úteis em ${fmtMes(mes)}`}
+              vazio="Nenhuma entrega passou de 5 dias úteis neste mês."
               itens={foraDoPrazo}
               chave={(d) => d.task_gid}
               detalhe={(d) => `${d.projeto_nome ?? ""} · entregue ${fmtData(d.entregue_em)} · ${d.dias_uteis_ate_entrega} de ${d.sla_dias} dias úteis`
@@ -308,8 +357,8 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
                 + (p.encerrado ? ` · encerrado em ${fmtData(p.ultima_entrega_em)}, ${p.dias_uteis_aberto} dias úteis` : " · ainda com entrega em aberto")}
             />
             <ListaEntregas
-              titulo="Abertas além do prazo hoje"
-              vazio="Nenhuma entrega aberta passou do prazo."
+              titulo="Abertas há mais de 5 dias úteis hoje"
+              vazio="Nenhuma entrega aberta passou de 5 dias úteis."
               itens={abertasAtrasadas}
               chave={(d) => d.task_gid}
               detalhe={(d) => `${d.projeto_nome ?? ""} · aberta em ${fmtData(d.recebido_em)} · ${d.dias_uteis_em_aberto} de ${d.sla_dias} dias úteis`}
