@@ -8,8 +8,12 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 // Tipo da demanda: campo "Tipo de demanda" (Elaboração / Análise) na tarefa do Asana.
 // Grava em public.contratos_tarefas; os indicadores saem das views no Supabase.
 //
+// Fora do time de Contratos: projetos cuja Entrega Externa está com alguém de outra área
+// (lista FORA_DO_TIME abaixo, ou variável CONTRATOS_EXCLUIR_RESPONSAVEIS na Vercel,
+// nomes separados por vírgula) não entram nos indicadores e são apagados do Supabase.
+//
 // Quem pode chamar: o Cron da Vercel (CRON_SECRET) ou um usuário logado no painel.
-// GET /api/sync-contratos              → últimos 120 dias
+// GET /api/sync-contratos → últimos 120 dias
 // GET /api/sync-contratos?desde=AAAA-MM-DD → carga histórica
 // =====================================================================
 
@@ -25,6 +29,9 @@ const RE_CANCELADO = /^\s*\[cancelad[oa]\]/i;
 const TAG_ENTREGA = "wsa - entrega externa";
 const TAG_FUP = "wsa - fup";
 const TAG_ENTREGA_GID = "1210824813481544";
+
+// Pessoas de outras áreas: basta o começo do nome como aparece no Asana (sem acento, sem maiúscula)
+const FORA_DO_TIME = ["manuela crudi", "gabriel russi"];
 
 const OPT_FIELDS = [
   "name", "created_at", "completed", "completed_at", "due_on", "permalink_url",
@@ -47,7 +54,7 @@ interface AsanaTask {
   memberships?: { project?: { gid: string; name: string } }[];
 }
 
-const norm = (s: string) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+const norm = (s: string) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
 
 function dataLocal(iso?: string | null): string | null {
   if (!iso) return null;
@@ -169,10 +176,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (!(await autorizado(req, SUPA_URL!, SUPA_ANON))) return res.status(401).json({ ok: false, erro: "Não autorizado" });
 
+  const supaHeaders = {
+    apikey: SUPA_SECRET!,
+    ...(SUPA_SECRET!.startsWith("sb_") ? {} : { Authorization: `Bearer ${SUPA_SECRET}` }),
+  };
+
   try {
     const q = typeof req.query.desde === "string" ? req.query.desde : "";
     const desde = /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : new Date(Date.now() - DIAS_PADRAO * 864e5).toISOString().slice(0, 10);
     const excluir = e.ASANA_EXCLUIR_PROJETOS ? new RegExp(e.ASANA_EXCLUIR_PROJETOS, "i") : null;
+    const foraDoTime = [
+      ...FORA_DO_TIME,
+      ...(e.CONTRATOS_EXCLUIR_RESPONSAVEIS || "").split(",").map(norm).filter(Boolean),
+    ];
+    const ehForaDoTime = (nome?: string | null) => !!nome && foraDoTime.some((f) => norm(nome).startsWith(f));
 
     // 1. Projetos que seguem o padrão (têm tarefa de "Entrega Externa")
     const projetos = new Map<string, { gid: string; name: string }>();
@@ -192,14 +209,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }));
 
-    // 3. Grava no Supabase (chave nova sb_secret_ vai só no apikey)
-    const todas = [...linhas.values()];
+    // 3. Tira os projetos de outras áreas: Entrega Externa com responsável fora do time de Contratos
+    const projetosFora = new Set(
+      [...linhas.values()].filter((l) => l.tipo === "entrega" && ehForaDoTime(l.responsavel)).map((l) => l.projeto_gid),
+    );
+    const todas = [...linhas.values()].filter((l) => !projetosFora.has(l.projeto_gid));
+
+    if (projetosFora.size) {
+      const lista = [...projetosFora].join(",");
+      const r = await fetch(`${SUPA_URL}/rest/v1/contratos_tarefas?projeto_gid=in.(${lista})`, {
+        method: "DELETE",
+        headers: { ...supaHeaders, Prefer: "return=minimal" },
+      });
+      if (!r.ok) throw new Error(`Supabase (limpeza): ${r.status} ${await r.text()}`);
+    }
+
+    // 4. Grava no Supabase (chave nova sb_secret_ vai só no apikey)
     for (let i = 0; i < todas.length; i += 500) {
       const r = await fetch(`${SUPA_URL}/rest/v1/contratos_tarefas?on_conflict=task_gid`, {
         method: "POST",
         headers: {
-          apikey: SUPA_SECRET!,
-          ...(SUPA_SECRET!.startsWith("sb_") ? {} : { Authorization: `Bearer ${SUPA_SECRET}` }),
+          ...supaHeaders,
           "Content-Type": "application/json",
           Prefer: "resolution=merge-duplicates,return=minimal",
         },
@@ -208,7 +238,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!r.ok) throw new Error(`Supabase: ${r.status} ${await r.text()}`);
     }
 
-    return res.status(200).json({ ok: true, desde, projetos: projetos.size, tarefas: todas.length });
+    return res.status(200).json({
+      ok: true, desde, projetos: projetos.size - projetosFora.size, fora_do_time: projetosFora.size, tarefas: todas.length,
+    });
   } catch (err) {
     console.error("[sync-contratos]", err);
     return res.status(500).json({ ok: false, erro: (err as Error).message });
