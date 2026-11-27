@@ -105,11 +105,11 @@ function Tendencia({ serie, campo, mes, max, fmt }: {
   );
 }
 
-function Indicador({ codigo, nome, valor, detalhe, nota, children }: {
-  codigo: string; nome: string; valor: string; detalhe: string; nota?: string | null; children: React.ReactNode;
+function Indicador({ codigo, nome, valor, detalhe, nota, className, children }: {
+  codigo: string; nome: string; valor: string; detalhe: string; nota?: string | null; className?: string; children: React.ReactNode;
 }) {
   return (
-    <section className="bg-card p-5 flex flex-col">
+    <section className={cn("bg-card p-5 flex flex-col", className)}>
       <div className="flex items-baseline gap-2">
         <span className="text-[11px] font-semibold text-primary">{codigo}</span>
         <h3 className="text-sm font-medium text-foreground">{nome}</h3>
@@ -191,6 +191,12 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
   const opcoesMes = Array.from({ length: 12 }, (_, i) => somaMes(mesAtual(), -i));
   const provisorio = mes >= somaMes(mesAtual(), -1);
 
+  // C5 · Número de entregas externas: tarefas de Entrega Externa concluídas no mês
+  const entreguesNoMes = entregas.filter((d) => d.concluida && d.entregue_em?.startsWith(mes.slice(0, 7)));
+  const projetosComEntrega = new Set(entreguesNoMes.map((d) => d.projeto_nome ?? d.task_gid)).size;
+  const entregasEmAberto = entregas.filter((d) => !d.concluida).length;
+  const mesCorrente = mes === mesAtual();
+
   const foraDoPrazo = entregas.filter((d) => d.entregue_em?.startsWith(mes.slice(0, 7)) && d.no_prazo === false);
   const comRetrabalho = projetos
     .filter((p) => p.tipo_demanda === "elaboracao" && p.primeira_entrega_em?.startsWith(mes.slice(0, 7)) && p.ajustes >= 2)
@@ -229,7 +235,7 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
 
       {estado === "ok" && (
         <>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-px bg-border border border-border rounded-lg overflow-hidden">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-px bg-border border border-border rounded-lg overflow-hidden">
             <Indicador codigo="C1" nome="Entregas no prazo" valor={pct(atual.c1_pct_no_prazo)}
               detalhe={atual.entregas ? `${atual.entregas_no_prazo} de ${atual.entregas} entregas` : "Nenhuma entrega no mês"}>
               <Tendencia serie={serie} campo="c1_pct_no_prazo" mes={mes} max={100} fmt={pct} />
@@ -269,6 +275,18 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
                 : "Nenhum projeto encerrado no mês"}
               nota={atual.projetos_encerrados ? "Da abertura do projeto à conclusão da última Entrega Externa, com os ajustes. Projeto com entrega em aberto ainda não entra." : null}>
               <Tendencia serie={serie} campo="c4_media_dias_uteis_aberto" mes={mes} fmt={(v) => dias(v)} />
+            </Indicador>
+
+            <Indicador codigo="C5" nome="Entregas externas" className="md:col-span-2 xl:col-span-1"
+              valor={num(atual.entregas)}
+              detalhe={atual.entregas
+                ? `concluídas em ${fmtMes(mes)} · ${plural(projetosComEntrega, "projeto", "projetos")}`
+                : "Nenhuma entrega concluída no mês"}
+              nota={[
+                "Cada tarefa de Entrega Externa concluída conta uma vez, inclusive as entregas de ajuste.",
+                mesCorrente ? `${plural(entregasEmAberto, "entrega em aberto", "entregas em aberto")} hoje.` : null,
+              ].filter(Boolean).join(" ")}>
+              <Tendencia serie={serie} campo="entregas" mes={mes} fmt={(v) => num(v)} />
             </Indicador>
           </div>
 
