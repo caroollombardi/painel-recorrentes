@@ -13,9 +13,9 @@ import {
 } from "recharts";
 import type { PlacarReunioes as PlacarData } from "@/hooks/use-prospeccao-data";
 
-// Sócios aparecem sempre no placar, mesmo zerados. Qualquer outra pessoa que
+// Tem filtro próprio na tela e aparece no ranking mesmo zerado. Qualquer outra pessoa que
 // concluir a tarefa entra no ranking com os próprios pontos.
-export const SEMPRE_NO_PLACAR = ["Pedro Wolff", "Lorenzo Bachiega Scripes"];
+export const SEMPRE_NO_PLACAR = ["Pedro Wolff"];
 
 type Periodo = "30dias" | "mes" | "semana";
 
@@ -56,8 +56,8 @@ const hojeISO = () => {
 type Lista = "periodo" | "proximas" | "aguardando";
 
 const REGRA_PLACAR =
-  'Um ponto por reunião: "Agendar reunião comercial" concluída e data preenchida na "Reunião Comercial". ' +
-  'Nos projetos que só têm "Reunião Comercial", vale quem colocou a data. Sem data, não pontua. ' +
+  'Conta uma por projeto: "Agendar reunião comercial" concluída e data preenchida na "Reunião Comercial". ' +
+  'Nos projetos que só têm "Reunião Comercial", vale quem colocou a data. Sem data, não conta. ' +
   "Entram todos os projetos, menos os concluídos há mais de 30 dias.";
 
 export function PlacarReunioes({ placar }: { placar: PlacarData }) {
@@ -73,7 +73,7 @@ export function PlacarReunioes({ placar }: { placar: PlacarData }) {
   const ranking = useMemo(() => {
     const pontos: Record<string, number> = {};
     for (const nome of SEMPRE_NO_PLACAR) pontos[nome] = 0;
-    for (const r of noPeriodo) pontos[r.agendadaPor] = (pontos[r.agendadaPor] ?? 0) + 1;
+    for (const r of noPeriodo) if (r.agendadaPor !== "—") pontos[r.agendadaPor] = (pontos[r.agendadaPor] ?? 0) + 1;
     const l = Object.entries(pontos)
       .map(([nome, total]) => ({ nome, curto: primeiroNome(nome), total }))
       .sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome));
@@ -100,7 +100,7 @@ export function PlacarReunioes({ placar }: { placar: PlacarData }) {
     <section className="bg-card rounded-xl border border-border p-5 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <h3 className="text-sm font-display font-semibold text-foreground flex items-center gap-1.5">
-          Placar de reuniões agendadas <InfoDica texto={REGRA_PLACAR} />
+          Reuniões agendadas <InfoDica texto={REGRA_PLACAR} />
         </h3>
         <Select value={periodo} onValueChange={(v) => setPeriodo(v as Periodo)}>
           <SelectTrigger className="w-[170px] h-8 text-sm"><SelectValue /></SelectTrigger>
@@ -112,7 +112,7 @@ export function PlacarReunioes({ placar }: { placar: PlacarData }) {
         </Select>
       </div>
 
-      <div style={{ height: Math.max(ranking.length * 38, 90) }}>
+      {ranking.length > 1 && <div style={{ height: Math.max(ranking.length * 38, 90) }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={ranking} layout="vertical" margin={{ left: 0, right: 36 }} barCategoryGap={10}>
             <XAxis type="number" allowDecimals={false} hide domain={[0, (max: number) => Math.max(max, 1)]} />
@@ -126,9 +126,9 @@ export function PlacarReunioes({ placar }: { placar: PlacarData }) {
             </Bar>
           </BarChart>
         </ResponsiveContainer>
-      </div>
+      </div>}
 
-      <div className="mt-4 pt-3 border-t border-border flex flex-wrap gap-2">
+      <div className={`flex flex-wrap gap-2 ${ranking.length > 1 ? "mt-4 pt-3 border-t border-border" : ""}`}>
         {abas.map((a) => (
           <button
             key={a.k}
@@ -164,7 +164,7 @@ export function PlacarReunioes({ placar }: { placar: PlacarData }) {
                     <TableRow key={r.taskGid}>
                       <TableCell>
                         <LinkAsana projeto={r.projetoGid} tarefa={r.taskGid} nome={r.projeto} />
-                        {r.reuniaoDataPor !== r.agendadaPor && r.reuniaoDataPor !== "Não identificado" && (
+                        {r.reuniaoDataPor !== r.agendadaPor && r.reuniaoDataPor !== "Não identificado" && r.reuniaoDataPor !== "—" && (
                           <span className="block text-xs text-muted-foreground">Data colocada por {primeiroNome(r.reuniaoDataPor)}</span>
                         )}
                       </TableCell>
