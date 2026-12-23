@@ -150,7 +150,7 @@ export function Setup() {
           <img 
             src={wsaLogo} 
             alt="Wolff e Scripes Advogados" 
-            className="h-10 object-contain"
+            className="h-11 object-contain dark:invert"
           />
         </div>
       </header>

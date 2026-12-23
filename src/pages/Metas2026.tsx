@@ -335,7 +335,7 @@ export default function Metas2026() {
               >
                 <ArrowLeft className="w-5 h-5" />
               </Button>
-              <img src={wsaLogo} alt="WSA" className="h-8 object-contain" />
+              <img src={wsaLogo} alt="WSA" className="h-11 object-contain dark:invert" />
               <div>
                 <div className="flex items-center gap-2">
                   <h1 className="text-xl font-display font-bold">

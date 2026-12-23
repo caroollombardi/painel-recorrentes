@@ -131,7 +131,7 @@ export function Auth() {
     <div className="min-h-screen bg-background flex flex-col">
       <header className="border-b border-border bg-card/50 backdrop-blur-sm">
         <div className="container py-4">
-          <img src={wsaLogo} alt="Wolff e Scripes Advogados" className="h-10 object-contain" />
+          <img src={wsaLogo} alt="Wolff e Scripes Advogados" className="h-11 object-contain dark:invert" />
         </div>
       </header>
 

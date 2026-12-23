@@ -78,7 +78,7 @@ export function PresentationMode({
     <div className="fixed inset-0 z-50 bg-background flex flex-col">
       <header className="flex items-center justify-between px-6 py-3 bg-card/80 backdrop-blur-sm border-b border-border/50 shrink-0">
         <div className="flex items-center gap-4">
-          <img src={wsaLogo} alt="WSA" className="h-7 object-contain" />
+          <img src={wsaLogo} alt="WSA" className="h-11 object-contain dark:invert" />
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Monitor className="w-4 h-4 text-primary" />
             <span className="font-medium" translate="no">Modo TV</span>

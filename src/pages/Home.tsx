@@ -145,7 +145,7 @@ export function Home({ onDataUpdate, hasData }: HomeProps) {
       <header className="border-b border-border bg-card/50 backdrop-blur-sm">
         <div className="container py-4">
           <div className="flex items-center justify-between">
-            <img src={wsaLogo} alt="Wolff e Scripes Advogados" className="h-10 object-contain" />
+            <img src={wsaLogo} alt="Wolff e Scripes Advogados" className="h-11 object-contain dark:invert" />
             <div className="flex items-center gap-2">
               {hasData && (
                 <Button variant="ghost" size="sm" onClick={() => navigate('/')} className="text-muted-foreground hover:text-foreground">
