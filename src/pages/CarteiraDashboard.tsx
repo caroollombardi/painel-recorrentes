@@ -82,7 +82,7 @@ function agrupar(ps: ProjetoCarteira[], chave: (p: ProjetoCarteira) => string | 
 }
 
 export default function CarteiraDashboard() {
-  const { projetos, historico, carregando, erro, faltaTabela, atualizando, atualizar } = useCarteiraData();
+  const { projetos, historico, carregando, erro, faltaTabela, atualizando, resultado, atualizar } = useCarteiraData();
   const [f, setF] = useState<Filtros>(VAZIO);
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
   const [todosAbertos, setTodosAbertos] = useState(false);
@@ -128,6 +128,15 @@ export default function CarteiraDashboard() {
   // A leitura mais antiga: se uma parte ficou para trás, a data mostrada é a dela
   const lidoEm = projetos.length ? projetos.reduce((m, p) => (p.sincronizado_em < m ? p.sincronizado_em : m), projetos[0].sincronizado_em) : null;
   const filtrando = JSON.stringify(f) !== JSON.stringify(VAZIO);
+  // Todo filtro ativo aparece por escrito: os feitos clicando em uma barra não têm caixa de seleção
+  const ativos = ([
+    ["busca", f.busca.trim() && `Busca: ${f.busca.trim()}`],
+    ["situacao", f.situacao && `Situação: ${f.situacao === "sem_dono" ? "Sem dono" : FAIXAS.find((x) => x.id === f.situacao)?.rotulo}`],
+    ["cliente", f.cliente && `Cliente: ${f.cliente}`],
+    ["pessoa", f.pessoa && `Com quem: ${curto(f.pessoa)}`],
+    ["area", f.area && `Área: ${f.area}`],
+    ["contrato", f.contrato && `Contrato: ${f.contrato}`],
+  ] as ["busca" | "situacao" | "cliente" | "pessoa" | "area" | "contrato", string][]).filter(([, texto]) => texto);
   const expandido = (c: string) => todosAbertos || abertos.has(c) || !!f.cliente || f.busca.trim().length > 2;
 
   const abrir = (c: string) => {
@@ -176,6 +185,7 @@ export default function CarteiraDashboard() {
         </div>
 
         {atualizando && <p role="status" className="text-sm text-muted-foreground">{atualizando} Pode levar até 1 minuto.</p>}
+        {!atualizando && resultado && <p role="status" className="text-sm text-foreground bg-success/10 border border-success/30 rounded-lg p-3">{resultado}{ativos.length > 0 && " A página está mostrando só parte deles, por causa dos filtros."}</p>}
         {faltaTabela ? (
           <Aviso>A tabela da carteira ainda não existe no banco. Rode o arquivo <b>supabase/sql/07_carteira_projetos.sql</b> no SQL Editor do Supabase e recarregue esta página.</Aviso>
         ) : erro && <Aviso>{erro}</Aviso>}
@@ -218,6 +228,28 @@ export default function CarteiraDashboard() {
                 opcoes={[["pontuais", "Só pontuais"], ["continuos", "Só contínuos"], ["todos", "Pontuais e contínuos"]]} />
               {filtrando && <Button variant="ghost" size="sm" onClick={() => setF(VAZIO)}><X /> Limpar</Button>}
             </div>
+
+            {ativos.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-[13px]">
+                <span className="text-muted-foreground">Filtros ativos:</span>
+                {ativos.map(([campo, texto]) => (
+                  <button key={campo} onClick={() => mudar({ [campo]: "" })} aria-label={`Remover filtro ${texto}`}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-primary/50 bg-primary/10 px-3 py-1 text-foreground hover:bg-primary/20 transition-colors">
+                    {texto}<X className="w-3.5 h-3.5" />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {!v.lista.length && (
+              <div role="status" className="bg-card rounded-xl border border-primary/50 p-5 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-foreground">Nenhum projeto combina com os filtros escolhidos</p>
+                  <p className="text-sm text-muted-foreground mt-0.5">A carteira tem {plural(projetos.length, "projeto", "projetos")} em aberto, contando os contínuos. Remova um filtro acima ou limpe todos para ver.</p>
+                </div>
+                <Button size="sm" onClick={() => setF(VAZIO)}>Limpar filtros</Button>
+              </div>
+            )}
 
             <div className="bg-card rounded-xl border border-border px-4 py-2.5 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-muted-foreground">
               {FAIXAS.map((x) => <span key={x.id} className="inline-flex items-center gap-1.5"><i className={cn("w-2.5 h-2.5 rounded-[3px]", x.cor)} />{x.rotulo}</span>)}
