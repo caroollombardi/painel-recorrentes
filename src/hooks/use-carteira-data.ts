@@ -35,6 +35,22 @@ export interface DiaCarteira {
   atualizado_em: string;
 }
 
+/** O que mudou entre duas leituras, para o botão Atualizar dizer o que fez. */
+export function resumirMudancas(antes: ProjetoCarteira[], depois: ProjetoCarteira[]): string {
+  const total = `${depois.length} ${depois.length === 1 ? "projeto" : "projetos"} em aberto, contando os contínuos`;
+  if (!antes.length) return `Atualizado: ${total}.`;
+  const velho = new Map(antes.map((p) => [p.projeto_gid, p]));
+  const novo = new Set(depois.map((p) => p.projeto_gid));
+  const n = (q: number, um: string, varios: string) => (q ? `${q} ${q === 1 ? um : varios}` : "");
+  const marca = (p: ProjetoCarteira) => [p.situacao, p.proxima, p.proxima_data, p.com_quem, p.dono, p.dono_saiu, p.pendentes].join("|");
+  const partes = [
+    n(depois.filter((p) => !velho.has(p.projeto_gid)).length, "projeto novo", "projetos novos"),
+    n(antes.filter((p) => !novo.has(p.projeto_gid)).length, "encerrado", "encerrados"),
+    n(depois.filter((p) => velho.has(p.projeto_gid) && marca(velho.get(p.projeto_gid)!) !== marca(p)).length, "projeto com mudança", "projetos com mudança"),
+  ].filter(Boolean);
+  return `Atualizado: ${total}. ${partes.length ? `Desde a leitura anterior: ${partes.join(", ")}.` : "Nada mudou no Asana desde a leitura anterior."}`;
+}
+
 const POR_PAGINA = 1000; // o Supabase devolve no máximo 1000 linhas por consulta
 const MAX_CHAMADAS = 5;
 
@@ -45,8 +61,9 @@ export function useCarteiraData() {
   const [erro, setErro] = useState<string | null>(null);
   const [faltaTabela, setFaltaTabela] = useState(false);
   const [atualizando, setAtualizando] = useState<string | null>(null);
+  const [resultado, setResultado] = useState<string | null>(null);
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (): Promise<ProjetoCarteira[] | null> => {
     const db = supabase as any; // tabelas novas ainda não estão nos tipos gerados
     try {
       const linhas: ProjetoCarteira[] = [];
@@ -65,8 +82,10 @@ export function useCarteiraData() {
       setHistorico(h.error ? [] : [...(h.data ?? [])].reverse());
       setFaltaTabela(false);
       setErro(null);
+      return linhas;
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível carregar a carteira.");
+      return null;
     } finally {
       setCarregando(false);
     }
@@ -78,6 +97,7 @@ export function useCarteiraData() {
   const atualizar = useCallback(async () => {
     setAtualizando("Lendo o Asana…");
     setErro(null);
+    setResultado(null);
     let falha: string | null = null;
     try {
       const { data: { session } } = await supabase.auth.getSession();
@@ -100,10 +120,11 @@ export function useCarteiraData() {
     } catch (e) {
       falha = e instanceof Error ? e.message : "Não foi possível atualizar.";
     }
-    await carregar();
+    const lidos = await carregar();
     if (falha) setErro(falha);
+    else if (lidos) setResultado(resumirMudancas(projetos, lidos));
     setAtualizando(null);
-  }, [carregar]);
+  }, [carregar, projetos]);
 
-  return { projetos, historico, carregando, erro, faltaTabela, atualizando, atualizar };
+  return { projetos, historico, carregando, erro, faltaTabela, atualizando, resultado, atualizar };
 }
