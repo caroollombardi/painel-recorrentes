@@ -147,7 +147,7 @@ export function AppShell({ children, actions, defaultCollapsed = false }: AppShe
             aria-label="Ir para o início"
           >
             {recolhida ? (
-              // A assinatura horizontal não cabe em 68px; fica só a marca.
+              // O manual da marca pede ao menos 100px para a sigla: recolhida, fica só o W.
               <span className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center shrink-0">
                 <span className="text-primary-foreground font-display font-bold text-base">W</span>
               </span>
@@ -155,7 +155,7 @@ export function AppShell({ children, actions, defaultCollapsed = false }: AppShe
               <img
                 src={wsaLogoDark}
                 alt="Wolff e Scripes Advogados"
-                className="w-full max-w-[150px] h-auto object-contain object-left"
+                className="w-[104px] h-auto"
               />
             )}
           </button>
@@ -180,8 +180,8 @@ export function AppShell({ children, actions, defaultCollapsed = false }: AppShe
         <div className="lg:hidden fixed inset-0 z-40 flex">
           <div className="absolute inset-0 bg-foreground/40" onClick={() => setMenuMobile(false)} />
           <aside className="relative w-64 bg-sidebar flex flex-col">
-            <div className="flex items-center justify-between h-16 px-5 shrink-0">
-              <span className="font-display font-semibold text-sidebar-accent-foreground text-sm">Wolff e Scripes</span>
+            <div className="flex items-center justify-between h-20 px-5 shrink-0">
+              <img src={wsaLogoDark} alt="Wolff e Scripes Advogados" className="w-[104px] h-auto" />
               <button onClick={() => setMenuMobile(false)} aria-label="Fechar menu">
                 <X className="w-5 h-5 text-sidebar-foreground" />
               </button>
