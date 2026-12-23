@@ -323,7 +323,7 @@ export function Users() {
                 <img
                   src={wsaLogo}
                   alt="Wolff e Scripes Advogados"
-                  className="h-10 object-contain"
+                  className="h-11 object-contain dark:invert"
                 />
                 <div className="h-6 w-px bg-border" />
                 <h1 className="text-xl font-display font-semibold">
