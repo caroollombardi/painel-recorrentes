@@ -1,35 +1,28 @@
 import { Fragment, useMemo, useState } from "react";
-import {
-  AlertTriangle, ChevronRight, ChevronDown, ChevronsUpDown, Download, FolderOpen, Hourglass, PauseCircle, RefreshCw, Search, UserX, X,
-} from "lucide-react";
-import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend, CartesianGrid } from "recharts";
+import { ChevronRight, Download, RefreshCw, Search, X } from "lucide-react";
+import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AppShell } from "@/components/layout/AppShell";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useCarteiraData, type ProjetoCarteira, type Situacao } from "@/hooks/use-carteira-data";
 
-const SITUACAO: Record<Situacao, { rotulo: string; cor: string }> = {
-  atrasado: { rotulo: "Atrasado", cor: "bg-destructive" },
-  sem_data: { rotulo: "Tarefas sem data", cor: "bg-warning" },
-  sem_tarefa: { rotulo: "Sem tarefa pendente", cor: "bg-warning" },
-  aguardando: { rotulo: "Aguardando retorno", cor: "bg-chart-outros" },
-  em_dia: { rotulo: "Em dia", cor: "bg-success" },
-  em_espera: { rotulo: "Em espera", cor: "bg-foreground/20" },
+const SITUACAO: Record<Situacao, string> = {
+  atrasado: "Atrasado", sem_data: "Tarefas sem data", sem_tarefa: "Sem tarefa pendente",
+  aguardando: "Aguardando retorno", em_dia: "Em dia", em_espera: "Em espera",
 };
 
-// Faixas das barras: "sem data" e "sem tarefa" são a mesma pergunta (está parado?)
-const FAIXAS: { id: string; rotulo: string; cor: string; tem: (p: ProjetoCarteira) => boolean }[] = [
-  { id: "atrasado", rotulo: "Atrasado", cor: "bg-destructive", tem: (p) => p.situacao === "atrasado" },
-  { id: "parado", rotulo: "Parado", cor: "bg-warning", tem: (p) => p.situacao === "sem_data" || p.situacao === "sem_tarefa" },
-  { id: "aguardando", rotulo: "Aguardando retorno", cor: "bg-chart-outros", tem: (p) => p.situacao === "aguardando" },
-  { id: "em_dia", rotulo: "Em dia", cor: "bg-success", tem: (p) => p.situacao === "em_dia" },
-  { id: "em_espera", rotulo: "Em espera", cor: "bg-foreground/20", tem: (p) => p.situacao === "em_espera" },
+// "Sem data" e "sem tarefa" são a mesma pergunta: está parado?
+const FAIXAS: { id: string; rotulo: string; tem: (p: ProjetoCarteira) => boolean }[] = [
+  { id: "atrasado", rotulo: "Atrasado", tem: (p) => p.situacao === "atrasado" },
+  { id: "parado", rotulo: "Parado", tem: (p) => p.situacao === "sem_data" || p.situacao === "sem_tarefa" },
+  { id: "aguardando", rotulo: "Aguardando retorno", tem: (p) => p.situacao === "aguardando" },
+  { id: "em_dia", rotulo: "Em dia", tem: (p) => p.situacao === "em_dia" },
+  { id: "em_espera", rotulo: "Em espera", tem: (p) => p.situacao === "em_espera" },
 ];
 
 const SEM_DONO = "Sem responsável";
 const REDEFINIR = "A redefinir";
 const NAO_INFORMADO = "Não informado";
-const TOP = 12;
+const TOP = 8;
 
 const semDono = (p: ProjetoCarteira) => !p.dono || p.dono_saiu;
 const donoDe = (p: ProjetoCarteira) => (!p.dono ? SEM_DONO : p.dono_saiu ? REDEFINIR : p.dono);
@@ -40,6 +33,12 @@ const contratoDe = (p: ProjetoCarteira) => p.contrato ?? NAO_INFORMADO;
 
 const curto = (n: string) => ([SEM_DONO, REDEFINIR, NAO_INFORMADO].includes(n) ? n : n.split(" ").slice(0, 2).join(" "));
 const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** "FUP - CLIENTE - Projeto" vira "FUP": cliente e projeto já estão na mesma linha. */
+export function passoCurto(tarefa: string, cliente: string, demanda: string): string {
+  const jaDito = norm(`${cliente} ${demanda}`);
+  const partes = tarefa.trim().split(/\s+[-–]\s+/);
+  return partes.filter((x) => !jaDito.includes(norm(x))).join(" - ") || tarefa.trim();
+}
 const dataBR = (d: string | null) => (d ? d.split("-").reverse().join("/") : "");
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 const hojeSP = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
@@ -102,8 +101,6 @@ export default function CarteiraDashboard() {
       atrasados: n(FAIXAS[0].tem), parados: n(FAIXAS[1].tem), aguardando: n(FAIXAS[2].tem), semDono: n(semDono),
       porCliente: agrupar(sem("cliente"), (p) => p.cliente),
       porPessoa: agrupar(sem("pessoa"), pessoaDe),
-      porArea: agrupar(sem("area"), areaDe),
-      porContrato: agrupar(sem("contrato"), contratoDe),
       lista: sem(),
     };
   }, [projetos, f]);
@@ -127,16 +124,9 @@ export default function CarteiraDashboard() {
   const fora = [...new Set(projetos.filter((p) => p.fora_portfolio).map((p) => p.cliente))].sort();
   // A leitura mais antiga: se uma parte ficou para trás, a data mostrada é a dela
   const lidoEm = projetos.length ? projetos.reduce((m, p) => (p.sincronizado_em < m ? p.sincronizado_em : m), projetos[0].sincronizado_em) : null;
+  const opcoes = (chave: (p: ProjetoCarteira) => string | null) =>
+    [...new Set(projetos.map(chave))].filter((x): x is string => !!x).sort((a, b) => a.localeCompare(b, "pt-BR")).map((x) => [x, curto(x)] as [string, string]);
   const filtrando = JSON.stringify(f) !== JSON.stringify(VAZIO);
-  // Todo filtro ativo aparece por escrito: os feitos clicando em uma barra não têm caixa de seleção
-  const ativos = ([
-    ["busca", f.busca.trim() && `Busca: ${f.busca.trim()}`],
-    ["situacao", f.situacao && `Situação: ${f.situacao === "sem_dono" ? "Sem dono" : FAIXAS.find((x) => x.id === f.situacao)?.rotulo}`],
-    ["cliente", f.cliente && `Cliente: ${f.cliente}`],
-    ["pessoa", f.pessoa && `Com quem: ${curto(f.pessoa)}`],
-    ["area", f.area && `Área: ${f.area}`],
-    ["contrato", f.contrato && `Contrato: ${f.contrato}`],
-  ] as ["busca" | "situacao" | "cliente" | "pessoa" | "area" | "contrato", string][]).filter(([, texto]) => texto);
   const expandido = (c: string) => todosAbertos || abertos.has(c) || !!f.cliente || f.busca.trim().length > 2;
 
   const abrir = (c: string) => {
@@ -150,7 +140,7 @@ export default function CarteiraDashboard() {
     const XLSX = await import("xlsx");
     const linhas = grupos.flatMap((g) => g.projetos).map((p) => ({
       Cliente: p.cliente, Projeto: p.demanda, Contrato: p.contrato ?? "", Área: p.area ?? "",
-      Situação: SITUACAO[p.situacao].rotulo, "Tarefas pendentes": p.pendentes, "Tarefas atrasadas": p.atrasadas,
+      Situação: SITUACAO[p.situacao], "Tarefas pendentes": p.pendentes, "Tarefas atrasadas": p.atrasadas,
       "Próximo passo": p.proxima ?? "", Data: dataBR(p.proxima_data), "Com quem": pessoaDe(p) ?? "",
       "Dono do projeto": donoDe(p), Link: p.url ?? "",
     }));
@@ -163,160 +153,117 @@ export default function CarteiraDashboard() {
 
   return (
     <AppShell>
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="max-w-[1120px] mx-auto pt-4 pb-10 space-y-10">
+        <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div>
-            <h1 className="text-xl font-display font-semibold text-foreground">Carteira de projetos</h1>
-            <p className="text-sm text-muted-foreground mt-0.5">Projetos em aberto de todos os clientes, e onde cada um precisa de ação</p>
-            {lidoEm && (
-              <p className="text-xs text-muted-foreground mt-1">
-                Fonte: Asana, lido em {new Date(lidoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
-              </p>
-            )}
+            <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">Carteira de projetos</h1>
+            <p role="status" className="text-[13px] text-muted-foreground mt-1.5">
+              {atualizando ? `${atualizando} Pode levar até 1 minuto.`
+                : resultado ?? (lidoEm && `Asana, ${new Date(lidoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`)}
+            </p>
           </div>
-          <div className="flex gap-2">
-            {projetos.length > 0 && (
-              <Button variant="outline" size="sm" onClick={exportar} disabled={!v.lista.length}><Download /> Excel</Button>
-            )}
-            <Button size="sm" onClick={atualizar} disabled={!!atualizando || faltaTabela}>
-              <RefreshCw className={cn(atualizando && "animate-spin")} /> {atualizando ? "Atualizando" : "Atualizar"}
-            </Button>
+          <div className="flex gap-5">
+            {projetos.length > 0 && <Acao icone={Download} onClick={exportar} disabled={!v.lista.length}>Excel</Acao>}
+            <Acao icone={RefreshCw} onClick={atualizar} disabled={!!atualizando || faltaTabela} girando={!!atualizando}>Atualizar</Acao>
           </div>
-        </div>
+        </header>
 
-        {atualizando && <p role="status" className="text-sm text-muted-foreground">{atualizando} Pode levar até 1 minuto.</p>}
-        {!atualizando && resultado && <p role="status" className="text-sm text-foreground bg-success/10 border border-success/30 rounded-lg p-3">{resultado}{ativos.length > 0 && " A página está mostrando só parte deles, por causa dos filtros."}</p>}
         {faltaTabela ? (
           <Aviso>A tabela da carteira ainda não existe no banco. Rode o arquivo <b>supabase/sql/07_carteira_projetos.sql</b> no SQL Editor do Supabase e recarregue esta página.</Aviso>
         ) : erro && <Aviso>{erro}</Aviso>}
 
         {carregando ? (
-          <div className="flex justify-center py-20"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" /></div>
+          <p className="text-sm text-muted-foreground py-16 text-center">Carregando…</p>
         ) : !projetos.length ? (
-          !erro && !atualizando && (
-            <div className="bg-card rounded-xl border border-border p-10 text-center">
-              <p className="text-sm font-medium text-foreground">Nenhum projeto carregado ainda</p>
-              <p className="text-sm text-muted-foreground mt-1">Clique em Atualizar para ler os projetos em aberto no Asana.</p>
-            </div>
-          )
+          !erro && !atualizando && <p className="text-sm text-muted-foreground py-16 text-center">Nenhum projeto carregado. Clique em Atualizar para ler o Asana.</p>
         ) : (
           <>
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-              <Indicador icone={FolderOpen} rotulo="Em aberto" valor={v.total} apoio={`de ${plural(v.clientes, "cliente", "clientes")}`}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-8 gap-y-6">
+              <Numero rotulo="Em aberto" valor={v.total} ajuda={`Projetos de ${plural(v.clientes, "cliente", "clientes")}`}
                 ativo={!f.situacao} onClick={() => mudar({ situacao: "" })} />
-              <Indicador icone={AlertTriangle} rotulo="Atrasados" valor={v.atrasados} apoio="têm tarefa com data vencida" alerta
+              <Numero rotulo="Atrasados" valor={v.atrasados} ajuda="Têm tarefa com data vencida" alerta
                 ativo={f.situacao === "atrasado"} onClick={() => alternar("situacao", "atrasado")} />
-              <Indicador icone={UserX} rotulo="Sem dono" valor={v.semDono} apoio="sem responsável ou com quem saiu"
+              <Numero rotulo="Sem dono" valor={v.semDono} ajuda="Sem responsável, ou com quem saiu do escritório"
                 ativo={f.situacao === "sem_dono"} onClick={() => alternar("situacao", "sem_dono")} />
-              <Indicador icone={PauseCircle} rotulo="Parados" valor={v.parados} apoio="sem próximo passo com data"
+              <Numero rotulo="Parados" valor={v.parados} ajuda="Sem próximo passo com data"
                 ativo={f.situacao === "parado"} onClick={() => alternar("situacao", "parado")} />
-              <Indicador icone={Hourglass} rotulo="Aguardando retorno" valor={v.aguardando} apoio="próximo passo é um FUP, no prazo"
+              <Numero rotulo="Aguardando retorno" valor={v.aguardando} ajuda="O próximo passo é um FUP, no prazo"
                 ativo={f.situacao === "aguardando"} onClick={() => alternar("situacao", "aguardando")} />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="relative flex-1 min-w-[200px]">
-                <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input value={f.busca} onChange={(e) => mudar({ busca: e.target.value })} placeholder="Buscar cliente ou projeto" aria-label="Buscar cliente ou projeto"
-                  className="w-full pl-9 pr-3 h-9 rounded-lg border border-border bg-card text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-border pb-2">
+              <label className="flex items-center gap-2 flex-1 min-w-[180px]">
+                <Search className="w-4 h-4 text-muted-foreground shrink-0" />
+                <input value={f.busca} onChange={(e) => mudar({ busca: e.target.value })} placeholder="Buscar" aria-label="Buscar cliente ou projeto"
+                  className="w-full h-8 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none" />
               </label>
-              <Escolha rotulo="Situação" valor={f.situacao} vazio="Todas as situações" onChange={(x) => mudar({ situacao: x })}
+              <Escolha rotulo="Situação" valor={f.situacao} onChange={(x) => mudar({ situacao: x })}
                 opcoes={[...FAIXAS.map((x) => [x.id, x.rotulo] as [string, string]), ["sem_dono", "Sem dono"]]} />
-              <Escolha rotulo="Com quem está" valor={f.pessoa} vazio="Qualquer pessoa" onChange={(x) => mudar({ pessoa: x })}
-                opcoes={[...new Set(projetos.map(pessoaDe))].filter((x): x is string => !!x).sort((a, b) => a.localeCompare(b, "pt-BR")).map((x) => [x, curto(x)])} />
-              <Escolha rotulo="Tipo de projeto" valor={f.tipo} onChange={(x) => mudar({ tipo: x as Filtros["tipo"] })}
-                opcoes={[["pontuais", "Só pontuais"], ["continuos", "Só contínuos"], ["todos", "Pontuais e contínuos"]]} />
-              {filtrando && <Button variant="ghost" size="sm" onClick={() => setF(VAZIO)}><X /> Limpar</Button>}
+              <Escolha rotulo="Pessoa" valor={f.pessoa} onChange={(x) => mudar({ pessoa: x })} opcoes={opcoes(pessoaDe)} />
+              <Escolha rotulo="Cliente" valor={f.cliente} onChange={(x) => mudar({ cliente: x })} opcoes={[...new Set(projetos.map((p) => p.cliente))].sort((a, b) => a.localeCompare(b, "pt-BR")).map((x) => [x, x])} />
+              <Escolha rotulo="Área" valor={f.area} onChange={(x) => mudar({ area: x })} opcoes={opcoes(areaDe)} />
+              <Escolha rotulo="Contrato" valor={f.contrato} onChange={(x) => mudar({ contrato: x })} opcoes={opcoes(contratoDe)} />
+              <Escolha rotulo="Contínuos" valor={f.tipo === "pontuais" ? "" : f.tipo} onChange={(x) => mudar({ tipo: (x || "pontuais") as Filtros["tipo"] })}
+                vazio="Sem contínuos" opcoes={[["todos", "Com contínuos"], ["continuos", "Só contínuos"]]} />
+              {filtrando && <Acao icone={X} onClick={() => setF(VAZIO)}>Limpar</Acao>}
             </div>
 
-            {ativos.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 text-[13px]">
-                <span className="text-muted-foreground">Filtros ativos:</span>
-                {ativos.map(([campo, texto]) => (
-                  <button key={campo} onClick={() => mudar({ [campo]: "" })} aria-label={`Remover filtro ${texto}`}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-primary/50 bg-primary/10 px-3 py-1 text-foreground hover:bg-primary/20 transition-colors">
-                    {texto}<X className="w-3.5 h-3.5" />
-                  </button>
-                ))}
-              </div>
+            {!v.lista.length ? (
+              <p role="status" className="text-sm text-muted-foreground py-12 text-center">
+                Nenhum projeto com esses filtros.{" "}
+                <button onClick={() => setF(VAZIO)} className="text-foreground underline underline-offset-4 decoration-primary">Limpar filtros</button>
+              </p>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-16 gap-y-10 items-start">
+                  <Barras titulo="Clientes" barras={v.porCliente} ativo={f.cliente} onClick={(x) => alternar("cliente", x)} />
+                  <Barras titulo="Próximo passo com" barras={v.porPessoa} ativo={f.pessoa} onClick={(x) => alternar("pessoa", x)} rotulo={curto} />
+                </div>
+
+                {historico.length > 1 && (
+                  <section>
+                    <Titulo>Evolução</Titulo>
+                    <p className="sr-only">Projetos pontuais em aberto e atrasados, um retrato por dia. Não muda com os filtros.</p>
+                    <div className="h-[140px] mt-3">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={historico} margin={{ left: -24, right: 8, top: 4 }}>
+                          <XAxis dataKey="dia" tickFormatter={(d: string) => dataBR(d).slice(0, 5)} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} minTickGap={32} />
+                          <YAxis allowDecimals={false} tickCount={3} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
+                          <Tooltip labelFormatter={(d: string) => dataBR(d)} contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid hsl(var(--border))", background: "hsl(var(--card))" }} />
+                          <Line dataKey="abertos" name="Em aberto" stroke="hsl(var(--foreground))" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+                          <Line dataKey="atrasados" name="Atrasados" stroke="hsl(var(--destructive))" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </section>
+                )}
+
+                <section>
+                  <div className="flex items-baseline justify-between gap-4 pb-2 border-b border-border">
+                    <Titulo>Projetos <span aria-live="polite" className="font-normal text-muted-foreground">{v.lista.length}</span></Titulo>
+                    <button onClick={() => { setTodosAbertos(!todosAbertos); setAbertos(new Set()); }} className="text-[13px] text-muted-foreground hover:text-foreground transition-colors">
+                      {todosAbertos ? "Recolher" : "Abrir todos"}
+                    </button>
+                  </div>
+                  {grupos.map((g) => (
+                    <Fragment key={g.cliente}>
+                      <button onClick={() => abrir(g.cliente)} aria-expanded={expandido(g.cliente)}
+                        className="group w-full flex items-center gap-3 py-3 text-left border-b border-border/60">
+                        <ChevronRight className={cn("w-3.5 h-3.5 shrink-0 text-muted-foreground transition-transform", expandido(g.cliente) && "rotate-90")} />
+                        <span className="text-sm text-foreground flex-1 min-w-0 truncate group-hover:underline underline-offset-4 decoration-border">{g.cliente}</span>
+                        {g.atrasados > 0 && <span className="text-[13px] text-destructive dark:text-red-400 whitespace-nowrap">{plural(g.atrasados, "atrasado", "atrasados")}</span>}
+                        <span className="text-[13px] tabular-nums text-muted-foreground w-8 text-right">{g.projetos.length}</span>
+                      </button>
+                      {expandido(g.cliente) && <Projetos projetos={g.projetos} />}
+                    </Fragment>
+                  ))}
+                </section>
+              </>
             )}
 
-            {!v.lista.length && (
-              <div role="status" className="bg-card rounded-xl border border-primary/50 p-5 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-medium text-foreground">Nenhum projeto combina com os filtros escolhidos</p>
-                  <p className="text-sm text-muted-foreground mt-0.5">A carteira tem {plural(projetos.length, "projeto", "projetos")} em aberto, contando os contínuos. Remova um filtro acima ou limpe todos para ver.</p>
-                </div>
-                <Button size="sm" onClick={() => setF(VAZIO)}>Limpar filtros</Button>
-              </div>
-            )}
-
-            <div className="bg-card rounded-xl border border-border px-4 py-2.5 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-muted-foreground">
-              {FAIXAS.map((x) => <span key={x.id} className="inline-flex items-center gap-1.5"><i className={cn("w-2.5 h-2.5 rounded-[3px]", x.cor)} />{x.rotulo}</span>)}
-              <span className="sm:ml-auto">Clique em uma barra para filtrar a página</span>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
-              <Barras titulo="Projetos por cliente" sub="Quem concentra mais projetos em aberto" barras={v.porCliente} ativo={f.cliente} onClick={(x) => alternar("cliente", x)} />
-              <Barras titulo="Com quem está o próximo passo" sub="Pelo responsável da próxima tarefa de cada projeto" barras={v.porPessoa} ativo={f.pessoa} onClick={(x) => alternar("pessoa", x)} rotulo={curto} />
-              <Barras titulo="Por área" barras={v.porArea} ativo={f.area} onClick={(x) => alternar("area", x)} />
-              <Barras titulo="Por tipo de contrato" barras={v.porContrato} ativo={f.contrato} onClick={(x) => alternar("contrato", x)} max={6} />
-            </div>
-
-            {historico.length > 1 && (
-              <section className="bg-card rounded-xl border border-border p-4">
-                <h2 className="text-sm font-display font-semibold text-foreground">Evolução</h2>
-                <p className="text-xs text-muted-foreground mb-3">Projetos pontuais, um retrato por dia. Não muda com os filtros.</p>
-                <div className="h-[220px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={historico} margin={{ left: -18, right: 12, top: 4 }}>
-                      <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-                      <XAxis dataKey="dia" tickFormatter={(d: string) => dataBR(d).slice(0, 5)} tickLine={false} axisLine={false} tick={{ fontSize: 11 }} minTickGap={24} />
-                      <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
-                      <Tooltip labelFormatter={(d: string) => dataBR(d)} contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid hsl(var(--border))", background: "hsl(var(--card))" }} />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Line dataKey="abertos" name="Em aberto" stroke="hsl(var(--foreground))" strokeWidth={2} dot={false} isAnimationActive={false} />
-                      <Line dataKey="atrasados" name="Atrasados" stroke="hsl(var(--destructive))" strokeWidth={2} dot={false} isAnimationActive={false} />
-                      <Line dataKey="sem_dono" name="Sem dono" stroke="hsl(var(--primary))" strokeWidth={2} dot={false} isAnimationActive={false} />
-                      <Line dataKey="parados" name="Parados" stroke="hsl(var(--warning))" strokeWidth={2} dot={false} isAnimationActive={false} />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </section>
-            )}
-
-            <section className="bg-card rounded-xl border border-border overflow-hidden">
-              <div className="px-4 py-3 border-b border-border flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-display font-semibold text-foreground">Projetos por cliente, em detalhe</h2>
-                  <p className="text-xs text-muted-foreground mt-0.5" aria-live="polite">
-                    Mostrando {plural(v.lista.length, "projeto", "projetos")} de {plural(grupos.length, "cliente", "clientes")}
-                  </p>
-                </div>
-                <Button variant="ghost" size="sm" onClick={() => { setTodosAbertos(!todosAbertos); setAbertos(new Set()); }}>
-                  <ChevronsUpDown /> {todosAbertos ? "Recolher todos" : "Abrir todos"}
-                </Button>
-              </div>
-              {!grupos.length ? (
-                <p className="p-6 text-sm text-muted-foreground text-center">Nenhum projeto com esses filtros.</p>
-              ) : grupos.map((g) => (
-                <Fragment key={g.cliente}>
-                  <button onClick={() => abrir(g.cliente)} aria-expanded={expandido(g.cliente)}
-                    className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-left border-b border-border hover:bg-muted/40 transition-colors">
-                    {expandido(g.cliente) ? <ChevronDown className="w-4 h-4 text-primary shrink-0" /> : <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />}
-                    <span className="text-sm font-medium text-foreground">{g.cliente}</span>
-                    <span className="text-xs text-muted-foreground">{plural(g.projetos.length, "projeto", "projetos")}</span>
-                    {g.atrasados > 0 && <span className="text-xs font-medium text-destructive">{plural(g.atrasados, "atrasado", "atrasados")}</span>}
-                    {g.semDono > 0 && <span className="text-xs text-muted-foreground">{g.semDono} sem dono</span>}
-                  </button>
-                  {expandido(g.cliente) && <Projetos projetos={g.projetos} />}
-                </Fragment>
-              ))}
-            </section>
-
-            <details className="text-sm text-muted-foreground">
-              <summary className="cursor-pointer font-medium text-foreground">Como cada número é calculado</summary>
-              <ul className="list-disc pl-5 mt-2 space-y-1">
+            <details className="text-[13px] text-muted-foreground">
+              <summary className="cursor-pointer hover:text-foreground w-fit">Como os números são calculados</summary>
+              <ul className="mt-3 space-y-1.5 max-w-[75ch]">
                 <li>Entram os projetos não concluídos do portfólio CLIENTES. Prospecção e projetos internos ficam fora.</li>
                 <li>Atrasado: tem ao menos uma tarefa pendente com data vencida. O prazo do projeto não é usado.</li>
                 <li>Parado: não tem tarefa pendente, ou nenhuma das pendentes tem data.</li>
@@ -334,67 +281,85 @@ export default function CarteiraDashboard() {
   );
 }
 
-function Aviso({ children }: { children: React.ReactNode }) {
-  return <div role="alert" className="p-3 rounded-lg border border-warning/40 bg-warning/10 text-sm text-foreground">{children}</div>;
+const FOCO = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-4 focus-visible:ring-offset-background rounded-sm";
+
+function Titulo({ children }: { children: React.ReactNode }) {
+  return <h2 className="text-sm font-display font-semibold text-foreground">{children}</h2>;
 }
 
-function Indicador({ icone: Icone, rotulo, valor, apoio, ativo, alerta, onClick }: {
-  icone: typeof FolderOpen; rotulo: string; valor: number; apoio: string; ativo: boolean; alerta?: boolean; onClick: () => void;
+function Aviso({ children }: { children: React.ReactNode }) {
+  return <p role="alert" className="text-sm text-foreground border-l-2 border-destructive pl-3">{children}</p>;
+}
+
+function Acao({ icone: Icone, girando, children, ...props }: {
+  icone: typeof X; girando?: boolean; children: React.ReactNode; onClick: () => void; disabled?: boolean;
 }) {
   return (
-    <button onClick={onClick} aria-pressed={ativo}
-      className={cn("flex flex-col justify-start bg-card rounded-xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
-        ativo ? "border-primary ring-1 ring-primary" : "border-border hover:border-primary/60")}>
-      <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Icone className="w-3.5 h-3.5 shrink-0" />{rotulo}</span>
-      <span className={cn("block text-[30px] font-display font-semibold tabular-nums leading-none tracking-tight mt-2", alerta && valor > 0 ? "text-destructive" : "text-foreground")}>{valor}</span>
-      <span className="block text-xs text-muted-foreground mt-1.5">{apoio}</span>
+    <button {...props} className={cn("inline-flex items-center gap-1.5 h-8 text-[13px] font-medium text-foreground hover:text-primary disabled:text-muted-foreground disabled:pointer-events-none transition-colors", FOCO)}>
+      <Icone className={cn("w-3.5 h-3.5", girando && "animate-spin")} />{children}
     </button>
   );
 }
 
-function Escolha({ rotulo, valor, vazio, opcoes, onChange }: {
-  rotulo: string; valor: string; vazio?: string; opcoes: [string, string][]; onChange: (v: string) => void;
+function Numero({ rotulo, valor, ajuda, ativo, alerta, onClick }: {
+  rotulo: string; valor: number; ajuda: string; ativo: boolean; alerta?: boolean; onClick: () => void;
 }) {
   return (
-    <select value={valor} onChange={(e) => onChange(e.target.value)} aria-label={rotulo}
-      className="h-9 max-w-[200px] rounded-lg border border-border bg-card px-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30">
-      {vazio && <option value="">{vazio}</option>}
-      {opcoes.map(([id, texto]) => <option key={id} value={id}>{texto}</option>)}
-    </select>
+    <button onClick={onClick} aria-pressed={ativo} title={ajuda} className={cn("group text-left", FOCO)}>
+      <span className={cn("block text-[34px] font-display font-semibold tabular-nums leading-none tracking-tight", alerta && valor > 0 ? "text-destructive dark:text-red-400" : "text-foreground")}>{valor}</span>
+      <span className={cn("inline-block text-[13px] mt-2 pb-1 border-b-2 transition-colors",
+        ativo ? "text-foreground border-primary" : "text-muted-foreground border-transparent group-hover:text-foreground")}>{rotulo}</span>
+    </button>
   );
 }
 
-function Barras({ titulo, sub, barras, ativo, onClick, rotulo = (x) => x, max = TOP }: {
-  titulo: string; sub?: string; barras: Barra[]; ativo: string; onClick: (nome: string) => void; rotulo?: (nome: string) => string; max?: number;
+/** Seletor sem caixa. Vazio mostra só o nome do filtro; escolhido, o valor fica em destaque. */
+function Escolha({ rotulo, valor, vazio = rotulo, opcoes, onChange }: {
+  rotulo: string; valor: string; vazio?: string; opcoes: [string, string][]; onChange: (v: string) => void;
+}) {
+  const texto = valor ? opcoes.find(([id]) => id === valor)?.[1] ?? valor : vazio;
+  return (
+    <label className="relative inline-flex items-center gap-1 h-8 text-[13px] cursor-pointer rounded-sm focus-within:ring-2 focus-within:ring-primary/50 focus-within:ring-offset-4 focus-within:ring-offset-background">
+      <span aria-hidden className={cn("max-w-[150px] truncate border-b-2", valor ? "text-foreground font-medium border-primary" : "text-muted-foreground border-transparent")}>{texto}</span>
+      <ChevronRight aria-hidden className="w-3 h-3 rotate-90 text-muted-foreground" />
+      <select value={valor} onChange={(e) => onChange(e.target.value)} aria-label={rotulo} className="absolute inset-0 w-full opacity-0 cursor-pointer text-foreground bg-card">
+        <option value="">{valor ? "Todos" : vazio}</option>
+        {opcoes.map(([id, t]) => <option key={id} value={id}>{t}</option>)}
+      </select>
+    </label>
+  );
+}
+
+/** Barra única: o comprimento é o total, e só a parte atrasada tem cor. */
+function Barras({ titulo, barras, ativo, onClick, rotulo = (x) => x }: {
+  titulo: string; barras: Barra[]; ativo: string; onClick: (nome: string) => void; rotulo?: (nome: string) => string;
 }) {
   const [tudo, setTudo] = useState(false);
   const maior = Math.max(1, ...barras.map((b) => b.total));
-  const visiveis = tudo ? barras : barras.filter((b, i) => i < max || b.nome === ativo);
+  const visiveis = tudo ? barras : barras.filter((b, i) => i < TOP || b.nome === ativo);
   return (
-    <section className="bg-card rounded-xl border border-border p-4 min-w-0">
-      <h2 className="text-sm font-display font-semibold text-foreground">{titulo}</h2>
-      {sub && <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>}
-      <div className="mt-3 space-y-0.5">
-        {!barras.length && <p className="text-sm text-muted-foreground py-4">Nada para mostrar com esses filtros.</p>}
+    <section className="min-w-0">
+      <Titulo>{titulo}</Titulo>
+      <div className="mt-3">
         {visiveis.map((b) => {
           const detalhe = FAIXAS.map((x, i) => (b.faixas[i] ? `${x.rotulo}: ${b.faixas[i]}` : "")).filter(Boolean).join(" · ");
           return (
-            <button key={b.nome} onClick={() => onClick(b.nome)} aria-pressed={ativo === b.nome} title={`${rotulo(b.nome)} — ${detalhe}`}
+            <button key={b.nome} onClick={() => onClick(b.nome)} aria-pressed={ativo === b.nome} title={detalhe}
               aria-label={`${rotulo(b.nome)}, ${plural(b.total, "projeto", "projetos")}. ${detalhe}`}
-              className={cn("w-full grid grid-cols-[minmax(0,132px)_1fr_28px] items-center gap-3 px-1.5 py-1 rounded-md text-left transition-colors hover:bg-muted/60",
-                ativo === b.nome && "bg-primary/10", ativo && ativo !== b.nome && "opacity-50")}>
-              <span className="text-[13px] text-foreground truncate">{rotulo(b.nome)}</span>
-              <span className="flex gap-0.5 h-3.5" aria-hidden>
-                {FAIXAS.map((x, i) => b.faixas[i] > 0 && <span key={x.id} className={cn("rounded-[3px] min-w-[3px]", x.cor)} style={{ width: `${(b.faixas[i] / maior) * 100}%` }} />)}
+              className={cn("group w-full grid grid-cols-[minmax(0,150px)_1fr_28px] items-center gap-4 py-1.5 text-left transition-opacity", FOCO, ativo && ativo !== b.nome && "opacity-40")}>
+              <span className="text-[13px] text-foreground truncate group-hover:underline underline-offset-4 decoration-border">{rotulo(b.nome)}</span>
+              <span className="flex h-1.5" aria-hidden>
+                <span className="bg-destructive dark:bg-red-400" style={{ width: `${(b.faixas[0] / maior) * 100}%` }} />
+                <span className="bg-foreground/20" style={{ width: `${((b.total - b.faixas[0]) / maior) * 100}%` }} />
               </span>
-              <span className="text-[13px] font-medium tabular-nums text-right text-foreground">{b.total}</span>
+              <span className="text-[13px] tabular-nums text-right text-muted-foreground">{b.total}</span>
             </button>
           );
         })}
       </div>
-      {barras.length > max && (
-        <button onClick={() => setTudo(!tudo)} className="mt-2 ml-1.5 text-xs font-medium text-muted-foreground hover:text-foreground underline underline-offset-4">
-          {tudo ? "Mostrar menos" : `Ver todos (${barras.length})`}
+      {barras.length > TOP && (
+        <button onClick={() => setTudo(!tudo)} className="mt-2 text-[13px] text-muted-foreground hover:text-foreground transition-colors">
+          {tudo ? "Ver menos" : `Ver todos (${barras.length})`}
         </button>
       )}
     </section>
@@ -403,40 +368,31 @@ function Barras({ titulo, sub, barras, ativo, onClick, rotulo = (x) => x, max = 
 
 function Projetos({ projetos }: { projetos: ProjetoCarteira[] }) {
   return (
-    <div className="overflow-x-auto border-b border-border bg-muted/20">
-      <table className="w-full text-[13px] min-w-[820px]">
-        <thead>
-          <tr className="text-left text-xs text-muted-foreground">
-            <th className="font-medium py-2 pl-11 pr-3 w-[28%]">Projeto</th><th className="font-medium py-2 pr-3">Situação</th>
-            <th className="font-medium py-2 pr-3 w-[28%]">Próximo passo</th><th className="font-medium py-2 pr-3">Data</th>
-            <th className="font-medium py-2 pr-3">Com quem</th><th className="font-medium py-2 pr-4">Dono do projeto</th>
-          </tr>
-        </thead>
-        <tbody>
-          {projetos.map((p) => {
-            const pessoa = pessoaDe(p);
-            const semPessoa = pessoa === SEM_DONO || pessoa === REDEFINIR;
-            return (
-              <tr key={p.projeto_gid} className="border-t border-border/70 align-top">
-                <td className="py-2 pl-11 pr-3">
-                  {p.url && /^https:\/\//.test(p.url)
-                    ? <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-foreground underline decoration-border underline-offset-4 hover:decoration-primary">{p.demanda}</a>
-                    : p.demanda}
-                  <span className="block text-xs text-muted-foreground">{[p.area, p.contrato].filter(Boolean).join(" · ")}</span>
-                </td>
-                <td className="py-2 pr-3 whitespace-nowrap"><span className="inline-flex items-center gap-1.5"><i className={cn("w-2 h-2 rounded-full", SITUACAO[p.situacao].cor)} />{SITUACAO[p.situacao].rotulo}</span></td>
-                <td className="py-2 pr-3">{p.proxima}{p.pendentes > 1 && <span className="block text-xs text-muted-foreground">+ {plural(p.pendentes - 1, "pendente", "pendentes")}</span>}</td>
-                <td className={cn("py-2 pr-3 whitespace-nowrap tabular-nums", p.atraso_desde && "text-destructive")}>
-                  {dataBR(p.proxima_data)}
-                  {p.atraso_desde && <span className="block text-xs">há {plural(diasDesde(p.atraso_desde), "dia", "dias")}</span>}
-                </td>
-                <td className={cn("py-2 pr-3 whitespace-nowrap", semPessoa && "text-destructive")}>{pessoa && curto(pessoa)}</td>
-                <td className={cn("py-2 pr-4 whitespace-nowrap", semDono(p) && "text-destructive")}>{curto(donoDe(p))}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <ul className="border-b border-border/60 pb-3">
+      {projetos.map((p) => {
+        const pessoa = pessoaDe(p);
+        const semPessoa = pessoa === SEM_DONO || pessoa === REDEFINIR;
+        return (
+          <li key={p.projeto_gid} className="grid grid-cols-1 md:grid-cols-[minmax(0,5fr)_minmax(0,5fr)_minmax(0,2fr)_84px] gap-x-6 gap-y-0.5 pl-[26px] py-2.5 text-[13px]">
+            <div className="min-w-0">
+              {p.url && /^https:\/\//.test(p.url)
+                ? <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-foreground hover:underline underline-offset-4 decoration-primary">{p.demanda}</a>
+                : <span className="text-foreground">{p.demanda}</span>}
+              <span className="block text-muted-foreground">{[p.area, p.contrato, semDono(p) ? "sem dono" : `dono: ${curto(donoDe(p))}`].filter(Boolean).join(" · ")}</span>
+            </div>
+            <div className="min-w-0 text-muted-foreground">
+              {p.situacao === "em_espera" && <span className="block text-foreground">Em espera</span>}
+              {p.proxima ? <span title={p.proxima}>{passoCurto(p.proxima, p.cliente, p.demanda)}</span> : SITUACAO[p.situacao]}
+              {p.pendentes > 1 && ` (+${p.pendentes - 1})`}
+            </div>
+            <div className="text-muted-foreground">{pessoa && (semPessoa ? <span className="italic">{pessoa}</span> : curto(pessoa))}</div>
+            <div className={cn("md:text-right tabular-nums whitespace-nowrap", p.atraso_desde ? "text-destructive dark:text-red-400" : "text-muted-foreground")}
+              title={p.atraso_desde ? `Atrasado há ${plural(diasDesde(p.atraso_desde), "dia", "dias")}` : undefined}>
+              {p.proxima_data ? dataBR(p.proxima_data).replace(/\/20(\d\d)$/, "/$1") : p.proxima ? "sem data" : ""}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
