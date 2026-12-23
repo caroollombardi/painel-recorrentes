@@ -61,7 +61,7 @@ export function DashboardHeader({ activeTab, showValues, onShowValuesChange, onP
               <img
                 src={isDark ? wsaLogoDark : wsaLogo}
                 alt="Wolff e Scripes Advogados"
-                className="object-contain h-10 sm:h-12"
+                className="object-contain h-11 sm:h-12"
               />
             </div>
             {/* Seletor de módulos */}
