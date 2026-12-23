@@ -131,7 +131,7 @@ export function Auth() {
     <div className="min-h-screen bg-background flex flex-col">
       <header className="border-b border-border bg-card/50 backdrop-blur-sm">
         <div className="container py-4">
-          <img src={wsaLogo} alt="Wolff e Scripes Advogados" className="h-11 object-contain dark:invert" />
+          <img src={wsaLogo} alt="WSA" className="h-11 object-contain dark:invert" />
         </div>
       </header>
 
@@ -355,7 +355,7 @@ export function Auth() {
 
       <footer className="border-t border-border bg-card/50 py-4">
         <div className="container text-center text-sm text-muted-foreground">
-          Wolff e Scripes Advogados • Sistema de Gestão
+          WSA • Sistema de Gestão
         </div>
       </footer>
     </div>
