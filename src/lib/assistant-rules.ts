@@ -1,6 +1,6 @@
 export interface AssistantContext {
   recorrentes: { contratos: number; emAlerta: number; clientesAlerta: string[] };
-  horas: { fillRate: number; horasUltimoDia: number; ultimaData: string | null };
+  horas?: { fillRate: number; horasUltimoDia: number; ultimaData: string | null };
   prospeccao: {
     total: number;
     semMotivo: number;
@@ -25,8 +25,6 @@ export function responderPergunta(pergunta: string, ctx: AssistantContext): stri
       "Hoje eu só respondo perguntas sobre números que já existem nos módulos. Por exemplo:",
       "- quantos contratos ativos temos?",
       "- quantos clientes estão em alerta?",
-      "- quantas horas foram lançadas no último dia?",
-      "- qual o percentual de preenchimento de horas?",
       "- quantos projetos estão no pipeline de prospecção?",
       "- quantos projetos de prospecção estão sem motivo?",
       "- quem tem mais pendência de motivo na prospecção?",
@@ -45,14 +43,16 @@ export function responderPergunta(pergunta: string, ctx: AssistantContext): stri
     return `Há ${ctx.recorrentes.contratos} contrato(s) recorrente(s) ativo(s).`;
   }
 
+  if (has("hora") && !ctx.horas) return "Ainda não tenho os lançamentos de horas por dia. O total do mês está na tela inicial.";
+
   if (has("hora") && has("preench", "percentual", "fill")) {
-    return `O preenchimento de horas está em ${ctx.horas.fillRate}% dos dias úteis do mês.`;
+    return `O preenchimento de horas está em ${ctx.horas!.fillRate}% dos dias úteis do mês.`;
   }
 
   if (has("hora") && has("hoje", "ontem", "ultimo", "quant")) {
-    if (!ctx.horas.ultimaData) return "Ainda não encontrei lançamentos de horas neste mês.";
-    const data = new Date(ctx.horas.ultimaData + "T12:00:00").toLocaleDateString("pt-BR");
-    return `Foram lançadas ${ctx.horas.horasUltimoDia}h no último dia com registro (${data}).`;
+    if (!ctx.horas!.ultimaData) return "Ainda não encontrei lançamentos de horas neste mês.";
+    const data = new Date(ctx.horas!.ultimaData + "T12:00:00").toLocaleDateString("pt-BR");
+    return `Foram lançadas ${ctx.horas!.horasUltimoDia}h no último dia com registro (${data}).`;
   }
 
   if (has("prospec", "funil") && has("motivo", "pendenc", "classific")) {
