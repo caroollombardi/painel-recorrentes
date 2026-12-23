@@ -203,7 +203,7 @@ export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeP
   // Só entra o que pede ação e leva a algum lugar. null = ainda lendo; zero some da lista.
   const pendencias = ([
     { texto: "projetos atrasados", n: lendoCarteira ? null : projetosAbertos.atrasados, destino: "/carteira?situacao=atrasado", urgente: true },
-    { texto: "clientes com crédito em alerta", n: recorrentes.emAlerta, destino: "/recorrentes", urgente: true },
+    { texto: "clientes mensais com crédito em alerta", n: recorrentes.emAlerta, destino: "/recorrentes", urgente: true },
     { texto: "projetos sem dono", n: lendoCarteira ? null : projetosAbertos.semDono, destino: "/carteira?situacao=sem_dono" },
     { texto: "projetos parados, sem próximo passo com data", n: lendoCarteira ? null : projetosAbertos.parados, destino: "/carteira?situacao=parado" },
     { texto: "registros na junta há mais de 30 dias", n: lendoRegistros ? null : registrosParados, destino: "/registros" },
@@ -238,15 +238,17 @@ export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeP
               {greetingWord}{greetingName ? `, ${greetingName}` : ""}
             </h1>
             <p className="text-[13px] text-muted-foreground mt-1.5">
-              {lastUpdated ? `Horas e créditos atualizados ${timeAgo(lastUpdated).toLowerCase()}` : "Nenhuma importação de clientes recorrentes ainda"}
+              {lastUpdated ? `Horas e créditos dos mensais atualizados ${timeAgo(lastUpdated).toLowerCase()}` : "Nenhuma importação de clientes recorrentes ainda"}
             </p>
           </div>
           <Acao icone={MessageCircle} onClick={() => setChatOpen((v) => !v)}>Assistente</Acao>
         </header>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-8">
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-x-8 gap-y-10">
           {carteira.contratos > 0 && (
-            <>
+            <section className="lg:col-span-3">
+              <Titulo>Projetos mensais recorrentes</Titulo>
+              <div className="grid grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-8 mt-5">
               <Numero rotulo="Mensalidades" valor={reais(carteira.mensalidades)} onClick={() => navigate("/recorrentes")}
                 ajuda={`Crédito contratado: ${reais(carteira.credito)}`}
                 apoio={carteiraAnterior && mesAnterior ? comparaContratos(carteira.contratos, carteiraAnterior.contratos, mesAnterior.mes) : `${carteira.contratos} contratos`} />
@@ -256,12 +258,18 @@ export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeP
               <Numero rotulo="Crédito consumido" valor={`${carteira.consumoPct}%`} alerta={carteira.consumoPct >= 100} onClick={() => navigate("/recorrentes")}
                 ajuda="Quanto do crédito contratado no mês já foi usado"
                 apoio={pctAnterior !== null && mesAnterior ? `${mesAnterior.mes} fechou em ${pctAnterior}%` : undefined} />
-            </>
+              </div>
+            </section>
           )}
           {(lendoCarteira || projetosAbertos.total > 0) && (
+            <section>
+              <Titulo>Todos os clientes</Titulo>
+              <div className="mt-5">
             <Numero rotulo="Projetos em aberto" valor={lendoCarteira ? "…" : projetosAbertos.total} onClick={() => navigate("/carteira")}
               ajuda="Projetos pontuais de todos os clientes, sem os contínuos"
               apoio={lendoCarteira ? undefined : `${projetosAbertos.clientes} clientes`} />
+              </div>
+            </section>
           )}
         </div>
 
@@ -283,7 +291,7 @@ export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeP
 
           {proximosDoLimite.length > 0 && (
             <section>
-              <Titulo>Crédito mais usado</Titulo>
+              <Titulo>Crédito mais usado <span className="font-normal text-muted-foreground">nos mensais recorrentes</span></Titulo>
               <div className="mt-3">
                 {proximosDoLimite.map((c) => (
                   <button key={c.nome} onClick={() => navigate("/recorrentes")}
@@ -305,7 +313,8 @@ export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeP
 
         {historico.length > 1 && (
           <section>
-            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+            <Titulo>Histórico dos clientes recorrentes</Titulo>
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 mt-4">
               <div className="flex gap-6" role="group" aria-label="Série do gráfico">
                 {([["valor", "Valor consumido"], ["horas", "Horas"], ["clientes", "Clientes"]] as const).map(([id, rotulo]) => (
                   <button key={id} onClick={() => setSerie(id)} aria-pressed={serie === id}

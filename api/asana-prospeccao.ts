@@ -6,7 +6,7 @@ const ASANA_BASE = "https://app.asana.com/api/1.0";
 const PORTFOLIO_GID = "1211494420370314"; // WSA - PROSPECÇÃO
 const CONCURRENCY = 8;
 
-// --- Placar de reuniões agendadas (competição Pedro x Lorenzo) ---
+// --- Placar de reuniões agendadas ---
 // Entram no placar todos os projetos do portfólio, menos os concluídos há mais de 30 dias.
 // Concluída em até 5 min após a criação do projeto = marcada no cadastro, não no agendamento real
 const CADASTRO_JANELA_MS = 5 * 60 * 1000;

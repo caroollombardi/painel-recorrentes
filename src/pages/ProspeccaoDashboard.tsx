@@ -160,14 +160,7 @@ export default function ProspeccaoDashboard() {
   );
   const fluxo = useMemo(() => calcularFluxo(items), [items]);
 
-  // Conversão compara os sócios entre si, então ignora o filtro de responsável
-  const conversao = useMemo(() => {
-    if (!data) return [];
-    return [
-      ...SEMPRE_NO_PLACAR.map((n) => ({ nome: primeiroNome(n), c: calcularConversao(data.items.filter((i) => i.owner === n)) })),
-      { nome: "Escritório", c: calcularConversao(data.items) },
-    ];
-  }, [data]);
+  const conversao = useMemo(() => calcularConversao(items), [items]);
   const esperaAntigos = ind.emEspera.filter((l) => l.dias > 30).length;
   const alternarPainel = (p: Painel) => setPainel((atual) => (atual === p ? null : p));
 
@@ -404,7 +397,6 @@ export default function ProspeccaoDashboard() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead />
                         <TableHead className="text-right">Lead → Reunião</TableHead>
                         <TableHead className="text-right">Reunião → Proposta</TableHead>
                         <TableHead className="text-right">Proposta → Ganho</TableHead>
@@ -412,15 +404,12 @@ export default function ProspeccaoDashboard() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {conversao.map((linha, k) => (
-                        <TableRow key={linha.nome} className={k === conversao.length - 1 ? "bg-muted/30" : ""}>
-                          <TableCell className="font-medium text-foreground">{linha.nome}</TableCell>
-                          <CelulaTaxa t={linha.c.leadReuniao} />
-                          <CelulaTaxa t={linha.c.reuniaoProposta} />
-                          <CelulaTaxa t={linha.c.propostaGanho} />
-                          <CelulaTaxa t={linha.c.geral} destaque />
-                        </TableRow>
-                      ))}
+                      <TableRow>
+                        <CelulaTaxa t={conversao.leadReuniao} />
+                        <CelulaTaxa t={conversao.reuniaoProposta} />
+                        <CelulaTaxa t={conversao.propostaGanho} />
+                        <CelulaTaxa t={conversao.geral} destaque />
+                      </TableRow>
                     </TableBody>
                   </Table>
                 </div>
@@ -489,7 +478,7 @@ export default function ProspeccaoDashboard() {
               </section>
             )}
 
-            {/* 4. Placar dos sócios */}
+            {/* 4. Reuniões agendadas */}
             {data.placar && <PlacarReunioes placar={data.placar} />}
 
             {/* 5. Ajustes de cadastro, recolhido */}

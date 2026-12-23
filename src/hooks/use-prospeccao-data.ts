@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { recortarProspeccao } from "@/lib/prospeccao-recorte";
 
 export type Desfecho = "ganho" | "perdido" | "generico" | "vazio" | null;
 export type StatusGeral = "em_dia" | "em_espera" | "concluido" | "sem_status";
@@ -185,7 +186,8 @@ export async function sincronizarProspeccaoDoAsana(): Promise<ProspeccaoData> {
 }
 
 export function useProspeccaoData() {
-  const [data, setData] = useState<ProspeccaoData | null>(cache?.data ?? null);
+  const [completo, setData] = useState<ProspeccaoData | null>(cache?.data ?? null);
+  const data = useMemo(() => completo && recortarProspeccao(completo), [completo]);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(cache?.updatedAt ?? null);
   const [isLoading, setIsLoading] = useState(!cache);
   const [isSyncing, setIsSyncing] = useState(false);
