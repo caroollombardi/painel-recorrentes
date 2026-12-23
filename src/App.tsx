@@ -15,6 +15,7 @@ import Metas2026 from "./pages/Metas2026";
 import ProspeccaoDashboard from "./pages/ProspeccaoDashboard";
 import RegistrosDashboard from "./pages/RegistrosDashboard";
 import IndicadoresArea from "./pages/IndicadoresArea";
+import CarteiraDashboard from "./pages/CarteiraDashboard";
 import SistemaHome from "./pages/SistemaHome";
 import NotFound from "./pages/NotFound";
 import { useDashboardData } from "@/hooks/use-dashboard-data";
@@ -117,6 +118,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute permitirIndicadores>
             <IndicadoresArea />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/carteira"
+        element={
+          <ProtectedRoute>
+            <CarteiraDashboard />
           </ProtectedRoute>
         }
       />
