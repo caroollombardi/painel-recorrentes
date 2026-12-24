@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Bell, Mail, Phone, Save, Trash2, Plus, Settings as SettingsIcon, Target, Shield, Building2, Users } from "lucide-react";
+import { Bell, Mail, Phone, Save, Trash2, Plus, Settings as SettingsIcon, Target, Building2, Users } from "lucide-react";
 import ClientesManager from "@/components/settings/ClientesManager";
 import EquipeManager from "@/components/settings/EquipeManager";
 import MetasAlertasManager from "@/components/settings/MetasAlertasManager";
@@ -16,7 +16,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import wsaLogo from "@/assets/wsa-logo.png";
 
 interface AlertSettings {
   id: string;
@@ -39,8 +38,7 @@ interface NotificationRecipient {
 export default function Settings() {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { isAdmin, hasRole } = useAuth();
-  const canAccessMetas = hasRole('socio') || hasRole('gestao');
+  const { isAdmin } = useAuth();
   
   const [settings, setSettings] = useState<AlertSettings | null>(null);
   const [recipients, setRecipients] = useState<NotificationRecipient[]>([]);
@@ -53,16 +51,12 @@ export default function Settings() {
   const [newRecipientName, setNewRecipientName] = useState('');
   
   useEffect(() => {
-    if (!isAdmin && !canAccessMetas) {
+    if (!isAdmin) {
       navigate('/');
       return;
     }
-    if (isAdmin) {
-      loadSettings();
-    } else {
-      setLoading(false);
-    }
-  }, [isAdmin, canAccessMetas, navigate]);
+    loadSettings();
+  }, [isAdmin, navigate]);
   
   async function loadSettings() {
     try {
@@ -239,57 +233,9 @@ export default function Settings() {
   return (
     <AppShell>
       <>
-      {/* Header */}
-      <header className="border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-10">
-        <div className="container py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <Button variant="ghost" size="icon" onClick={() => navigate('/', { replace: true })}>
-                <ArrowLeft className="w-5 h-5" />
-              </Button>
-              <img src={wsaLogo} alt="WSA" className="h-11 object-contain dark:invert" />
-              <div>
-                <h1 className="text-xl font-display font-bold">Configurações de Alertas</h1>
-                <p className="text-sm text-muted-foreground">Gerenciar notificações e destinatários</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </header>
       
-      <main className="container py-8 max-w-4xl space-y-8">
-        {/* Configurações Estratégicas - only for socio and gestao */}
-        {canAccessMetas && (
-          <Card className="border-primary/20 bg-primary/5">
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/10">
-                  <Target className="w-5 h-5 text-primary" />
-                </div>
-                <div>
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    Configurações Estratégicas
-                    <Shield className="w-4 h-4 text-muted-foreground" />
-                  </CardTitle>
-                  <CardDescription>
-                    Módulos de acesso restrito para sócios e gestão
-                  </CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <Button
-                variant="outline"
-                className="border-primary/30 hover:bg-primary/10"
-                onClick={() => navigate('/metas-2026')}
-              >
-                <Target className="w-4 h-4 mr-2 text-primary" />
-                Metas 2026 — Receita Recorrente
-              </Button>
-            </CardContent>
-          </Card>
-        )}
-
+      <main className="max-w-4xl mx-auto pt-4 pb-10 space-y-8">
+        <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">Configurações</h1>
         {isAdmin && <Tabs defaultValue="clientes" className="space-y-6">
           <TabsList className="grid w-full grid-cols-6">
             <TabsTrigger value="clientes">

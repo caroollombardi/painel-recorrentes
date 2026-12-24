@@ -320,11 +320,6 @@ export function Home({ onDataUpdate, hasData }: HomeProps) {
         </div>
       </main>
 
-      <footer className="border-t border-border bg-card/50 py-6 mt-auto">
-        <div className="container text-center text-sm text-muted-foreground">
-          WSA • Dashboard de Clientes Recorrentes
-        </div>
-      </footer>
     </div>
   );
 }

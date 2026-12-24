@@ -1,643 +1,216 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from "react";
+import { UserPlus, X } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { useNavigate } from 'react-router-dom';
-import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/integrations/supabase/client';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Badge } from '@/components/ui/badge';
-import { Switch } from '@/components/ui/switch';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import {
-  ArrowLeft,
-  Users as UsersIcon,
-  UserPlus,
-  Shield,
-  Eye,
-  Gauge,
-  Loader2,
-  AlertCircle,
-  Check
-} from 'lucide-react';
-import wsaLogo from '@/assets/wsa-logo.png';
-import { z } from 'zod';
+import { Acao, Escolha, FOCO, Titulo } from "@/components/minimal";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { useAuth } from "@/contexts/AuthContext";
+import { supabase } from "@/integrations/supabase/client";
+import { cn } from "@/lib/utils";
 
-type AppRoleType = 'admin' | 'viewer' | 'socio' | 'gestao' | 'operacional' | 'indicadores';
+const ACESSOS: [string, string, string][] = [
+  ["admin", "Administrador", "Vê tudo, atualiza dados, muda configurações e gerencia usuários"],
+  ["viewer", "Visualizador", "Vê todas as telas, sem a parte de Administração"],
+  ["indicadores", "Só indicadores", "Vê apenas Indicadores por área"],
+];
+// Perfis antigos: não são oferecidos, mas continuam legíveis para quem já tem
+const ANTIGOS: Record<string, string> = { gestao: "Gestão", socio: "Sócio", operacional: "Operacional" };
 
-const newUserSchema = z.object({
-  name: z.string().trim().min(2, { message: 'Nome deve ter pelo menos 2 caracteres' }),
-  email: z.string().trim().email({ message: 'Email inválido' }),
-  password: z.string().min(6, { message: 'Senha deve ter pelo menos 6 caracteres' }),
-  role: z.enum(['admin', 'viewer', 'socio', 'gestao', 'operacional', 'indicadores'], { required_error: 'Selecione um perfil' }),
-});
+interface Usuario { user_id: string; name: string; email: string; is_active: boolean; role: string | null }
+interface Acesso { ultimoAcesso: string | null; bloqueado: boolean }
 
-interface UserProfile {
-  id: string;
-  user_id: string;
-  name: string;
-  email: string;
-  is_active: boolean;
-  created_at: string;
-  role?: AppRoleType | null;
+async function chamarUsuarios(corpo?: Record<string, unknown>) {
+  const { data: { session } } = await supabase.auth.getSession();
+  const r = await fetch("/api/usuarios", {
+    method: corpo ? "POST" : "GET",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token ?? ""}` },
+    body: corpo ? JSON.stringify(corpo) : undefined,
+  });
+  const j = await r.json().catch(() => null);
+  if (!j?.ok) throw new Error(j?.erro || "Não foi possível concluir. Tente de novo.");
+  return j;
 }
 
-// Opções de perfil usadas no cadastro e na tabela.
-function OpcoesPerfil({ curto = false }: { curto?: boolean }) {
-  return (
-    <>
-      <SelectItem value="admin">
-        <div className="flex items-center gap-2">
-          <Shield className="w-4 h-4" />
-          {curto ? 'Admin' : 'Administrador'}
-        </div>
-      </SelectItem>
-      <SelectItem value="gestao">
-        <div className="flex items-center gap-2">
-          <Shield className="w-4 h-4" />
-          Gestão
-        </div>
-      </SelectItem>
-      <SelectItem value="socio">
-        <div className="flex items-center gap-2">
-          <Shield className="w-4 h-4" />
-          Sócio
-        </div>
-      </SelectItem>
-      <SelectItem value="operacional">
-        <div className="flex items-center gap-2">
-          <Eye className="w-4 h-4" />
-          Operacional
-        </div>
-      </SelectItem>
-      <SelectItem value="viewer">
-        <div className="flex items-center gap-2">
-          <Eye className="w-4 h-4" />
-          Visualizador
-        </div>
-      </SelectItem>
-      <SelectItem value="indicadores">
-        <div className="flex items-center gap-2">
-          <Gauge className="w-4 h-4" />
-          {curto ? 'Só indicadores' : 'Somente indicadores'}
-        </div>
-      </SelectItem>
-    </>
-  );
+function quando(iso: string | null | undefined) {
+  if (iso === undefined) return "";
+  if (!iso) return "nunca entrou";
+  const dia = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(d);
+  const n = Math.round((Date.parse(dia(new Date())) - Date.parse(dia(new Date(iso)))) / 864e5);
+  return n <= 0 ? "hoje" : n === 1 ? "ontem" : n < 30 ? `há ${n} dias` : new Date(iso).toLocaleDateString("pt-BR");
 }
 
 export function Users() {
-  const navigate = useNavigate();
-  const { user, isAdmin, signUp } = useAuth();
+  const { user } = useAuth();
+  const [usuarios, setUsuarios] = useState<Usuario[] | null>(null);
+  const [acessos, setAcessos] = useState<Record<string, Acesso> | null>(null);
+  const [criando, setCriando] = useState(false);
+  const [salvando, setSalvando] = useState<string | null>(null);
+  const [mensagem, setMensagem] = useState<{ texto: string; erro?: boolean } | null>(null);
 
-  const [users, setUsers] = useState<UserProfile[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-
-  // Form state
-  const [newName, setNewName] = useState('');
-  const [newEmail, setNewEmail] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [newRole, setNewRole] = useState<AppRoleType>('viewer');
-
-  const fetchUsers = async () => {
-    try {
-      const { data: profiles, error: profilesError } = await supabase
-        .from('profiles')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (profilesError) throw profilesError;
-
-      // Fetch roles for each user
-      const { data: roles, error: rolesError } = await supabase
-        .from('user_roles')
-        .select('user_id, role');
-
-      if (rolesError) throw rolesError;
-
-      // Merge profiles with roles
-      const usersWithRoles = profiles?.map(profile => ({
-        ...profile,
-        role: (roles?.find(r => r.user_id === profile.user_id)?.role as AppRoleType) || null
-      })) || [];
-
-      setUsers(usersWithRoles);
-    } catch (e) {
-      console.error('Error fetching users:', e);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!isAdmin) {
-      navigate('/');
+  const carregar = useCallback(async () => {
+    const [p, r] = await Promise.all([
+      supabase.from("profiles").select("user_id,name,email,is_active").order("name"),
+      supabase.from("user_roles").select("user_id,role"),
+    ]);
+    if (p.error || r.error) {
+      setMensagem({ texto: "Não foi possível carregar os usuários. Recarregue a página.", erro: true });
+      setUsuarios((v) => v ?? []);
       return;
     }
-    fetchUsers();
-  }, [isAdmin, navigate]);
+    const papel = new Map((r.data ?? []).map((x) => [x.user_id, x.role as string]));
+    setUsuarios((p.data ?? []).map((x) => ({ ...x, role: papel.get(x.user_id) ?? null }))
+      .sort((a, b) => Number(b.is_active) - Number(a.is_active) || a.name.localeCompare(b.name, "pt-BR")));
+    // O último acesso é um complemento: se falhar, a lista continua funcionando
+    chamarUsuarios().then((j) => setAcessos(j.usuarios)).catch(() => setAcessos(null));
+  }, []);
 
-  const handleCreateUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setSuccess(null);
+  useEffect(() => { carregar(); }, [carregar]);
 
-    // Validate input
-    const result = newUserSchema.safeParse({
-      name: newName,
-      email: newEmail,
-      password: newPassword,
-      role: newRole,
-    });
-
-    if (!result.success) {
-      setError(result.error.errors[0].message);
-      return;
-    }
-
-    setIsSubmitting(true);
-
+  const executar = async (id: string, acao: () => Promise<string>) => {
+    setSalvando(id);
+    setMensagem(null);
     try {
-      // Create user via signup
-      const { error: signUpError } = await signUp(newEmail, newPassword, newName);
-
-      if (signUpError) {
-        if (signUpError.message.includes('already registered')) {
-          setError('Este email já está cadastrado.');
-        } else {
-          setError(signUpError.message);
-        }
-        setIsSubmitting(false);
-        return;
-      }
-
-      // Note: The role will need to be assigned by the admin after the user confirms their email
-      // For now, show success message
-      setSuccess(`Usuário ${newName} criado! Após confirmar o email, o admin deverá atribuir a role.`);
-      setNewName('');
-      setNewEmail('');
-      setNewPassword('');
-      setNewRole('viewer');
-
-      // Refresh users list
-      setTimeout(() => {
-        fetchUsers();
-        setIsDialogOpen(false);
-        setSuccess(null);
-      }, 2000);
-
+      setMensagem({ texto: await acao() });
     } catch (e) {
-      setError('Erro ao criar usuário. Tente novamente.');
-    } finally {
-      setIsSubmitting(false);
+      setMensagem({ texto: e instanceof Error ? e.message : "Não foi possível salvar.", erro: true });
     }
+    await carregar();
+    setSalvando(null);
   };
 
-  const toggleUserStatus = async (userId: string, currentStatus: boolean) => {
-    try {
-      const { error } = await supabase
-        .from('profiles')
-        .update({ is_active: !currentStatus })
-        .eq('user_id', userId);
+  const mudarAcesso = (u: Usuario, role: string) => executar(u.user_id, async () => {
+    const db = supabase as any; // "indicadores" ainda não está nos tipos gerados
+    const { data, error } = u.role
+      ? await db.from("user_roles").update({ role }).eq("user_id", u.user_id).select("user_id")
+      : await db.from("user_roles").insert({ user_id: u.user_id, role, assigned_by: user?.id }).select("user_id");
+    if (error || !data?.length) throw new Error(`Não foi possível mudar o acesso de ${u.name}.`);
+    return `${u.name} agora é ${ACESSOS.find(([id]) => id === role)?.[1] ?? role}.`;
+  });
 
-      if (error) throw error;
+  const mudarStatus = (u: Usuario, ativar: boolean) => executar(u.user_id, async () => {
+    await chamarUsuarios({ acao: ativar ? "ativar" : "desativar", id: u.user_id });
+    return ativar ? `${u.name} pode entrar no painel de novo.` : `${u.name} não entra mais no painel.`;
+  });
 
-      fetchUsers();
-    } catch (e) {
-      console.error('Error toggling user status:', e);
-    }
-  };
-
-  const assignRole = async (userId: string, role: AppRoleType) => {
-    try {
-      // First, check if user already has a role
-      const { data: existingRole } = await supabase
-        .from('user_roles')
-        .select('id')
-        .eq('user_id', userId)
-        .maybeSingle();
-
-      // "indicadores" é um valor novo do enum; os tipos gerados ainda não o conhecem.
-      const db = supabase as any;
-
-      if (existingRole) {
-        // Update existing role
-        const { error } = await db
-          .from('user_roles')
-          .update({ role })
-          .eq('user_id', userId);
-
-        if (error) throw error;
-      } else {
-        // Insert new role
-        const { error } = await db
-          .from('user_roles')
-          .insert({
-            user_id: userId,
-            role,
-            assigned_by: user?.id
-          });
-
-        if (error) throw error;
-      }
-
-      fetchUsers();
-    } catch (e) {
-      console.error('Error assigning role:', e);
-    }
-  };
-
-  const getRoleBadge = (role: string | null | undefined) => {
-    switch (role) {
-      case 'admin':
-        return (
-          <Badge variant="default" className="bg-primary/10 text-primary border-primary/20">
-            <Shield className="w-3 h-3 mr-1" />
-            Admin
-          </Badge>
-        );
-      case 'gestao':
-        return (
-          <Badge variant="default" className="bg-primary/10 text-primary border-primary/20">
-            <Shield className="w-3 h-3 mr-1" />
-            Gestão
-          </Badge>
-        );
-      case 'socio':
-        return (
-          <Badge variant="default" className="bg-accent/10 text-accent-foreground border-accent/20">
-            <Shield className="w-3 h-3 mr-1" />
-            Sócio
-          </Badge>
-        );
-      case 'operacional':
-        return (
-          <Badge variant="secondary">
-            <Eye className="w-3 h-3 mr-1" />
-            Operacional
-          </Badge>
-        );
-      case 'viewer':
-        return (
-          <Badge variant="secondary">
-            <Eye className="w-3 h-3 mr-1" />
-            Visualizador
-          </Badge>
-        );
-      case 'indicadores':
-        return (
-          <Badge variant="secondary">
-            <Gauge className="w-3 h-3 mr-1" />
-            Só indicadores
-          </Badge>
-        );
-      default:
-        return (
-          <Badge variant="outline" className="text-muted-foreground">
-            Sem perfil
-          </Badge>
-        );
-    }
-  };
-
-  if (!isAdmin) {
-    return null;
-  }
+  const ativos = usuarios?.filter((u) => u.is_active).length ?? 0;
 
   return (
     <AppShell>
-      <>
-        {/* Header */}
-        <header className="border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-10">
-          <div className="container py-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-6">
-                <img
-                  src={wsaLogo}
-                  alt="WSA"
-                  className="h-11 object-contain dark:invert"
-                />
-                <div className="h-6 w-px bg-border" />
-                <h1 className="text-xl font-display font-semibold">
-                  Gestão de <span style={{ color: '#FB7435' }}>Usuários</span>
-                </h1>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => navigate('/')}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <ArrowLeft className="w-4 h-4 mr-2" />
-                Voltar ao Dashboard
-              </Button>
-            </div>
+      <div className="max-w-[1120px] mx-auto pt-4 pb-10 space-y-10">
+        <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+          <div>
+            <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">Usuários</h1>
+            <p role="status" className={cn("text-[13px] mt-1.5", mensagem?.erro ? "text-destructive dark:text-red-400" : "text-muted-foreground")}>
+              {mensagem?.texto ?? (usuarios ? `${ativos} com acesso ao painel` : "Carregando…")}
+            </p>
           </div>
+          <Acao icone={criando ? X : UserPlus} onClick={() => { setCriando(!criando); setMensagem(null); }}>{criando ? "Fechar" : "Novo usuário"}</Acao>
         </header>
 
-        <main className="container py-8 space-y-6">
-          {/* Actions Bar */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-primary/10">
-                <UsersIcon className="w-5 h-5 text-primary" />
-              </div>
-              <div>
-                <h2 className="font-semibold text-foreground">Usuários do Sistema</h2>
-                <p className="text-sm text-muted-foreground">
-                  {users.length} usuário{users.length !== 1 ? 's' : ''} cadastrado{users.length !== 1 ? 's' : ''}
-                </p>
-              </div>
+        {criando && (
+          <NovoUsuario onPronto={async (texto) => { setCriando(false); setMensagem({ texto }); await carregar(); }} />
+        )}
+
+        {!!usuarios?.length && (
+          <section>
+            <div className="hidden md:grid grid-cols-[minmax(0,1fr)_180px_130px_110px] gap-x-6 pb-2 text-xs text-muted-foreground border-b border-border">
+              <span>Pessoa</span><span>Acesso</span><span>Última entrada</span><span className="text-right">Ativo</span>
             </div>
-
-            <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-              <DialogTrigger asChild>
-                <Button style={{ backgroundColor: '#FB7435' }}>
-                  <UserPlus className="w-4 h-4 mr-2" />
-                  Novo Usuário
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Cadastrar Novo Usuário</DialogTitle>
-                  <DialogDescription>
-                    Preencha os dados para criar um novo usuário no sistema.
-                  </DialogDescription>
-                </DialogHeader>
-
-                <form onSubmit={handleCreateUser} className="space-y-4">
-                  {error && (
-                    <Alert variant="destructive">
-                      <AlertCircle className="h-4 w-4" />
-                      <AlertDescription>{error}</AlertDescription>
-                    </Alert>
-                  )}
-
-                  {success && (
-                    <Alert className="border-green-200 bg-green-50 text-green-800">
-                      <Check className="h-4 w-4" />
-                      <AlertDescription>{success}</AlertDescription>
-                    </Alert>
-                  )}
-
-                  <div className="space-y-2">
-                    <Label htmlFor="new-name">Nome</Label>
-                    <Input
-                      id="new-name"
-                      placeholder="Nome completo"
-                      value={newName}
-                      onChange={(e) => setNewName(e.target.value)}
-                      disabled={isSubmitting}
-                    />
+            {usuarios.map((u) => {
+              const eu = u.user_id === user?.id;
+              const a = acessos?.[u.user_id];
+              const falta = !u.is_active && a && !a.bloqueado; // desativado antes de o painel bloquear o login
+              return (
+                <div key={u.user_id} aria-busy={salvando === u.user_id}
+                  className={cn("grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_180px_130px_110px] gap-x-6 gap-y-1 items-center py-3 border-b border-border/60 transition-opacity", salvando === u.user_id && "opacity-50 pointer-events-none")}>
+                  <div className="min-w-0">
+                    <p className={cn("text-sm truncate", u.is_active ? "text-foreground" : "text-muted-foreground")}>{u.name}{eu && <span className="text-muted-foreground"> (você)</span>}</p>
+                    <p className="text-[13px] text-muted-foreground truncate">{u.email}</p>
+                    {falta && (
+                      <p className="text-[13px] text-destructive dark:text-red-400">
+                        O login ainda não está bloqueado.{" "}
+                        <button onClick={() => mudarStatus(u, false)} className={cn("underline underline-offset-4", FOCO)}>Bloquear</button>
+                      </p>
+                    )}
                   </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="new-email">Email</Label>
-                    <Input
-                      id="new-email"
-                      type="email"
-                      placeholder="email@exemplo.com"
-                      value={newEmail}
-                      onChange={(e) => setNewEmail(e.target.value)}
-                      disabled={isSubmitting}
-                    />
+                  <div className="order-last md:order-none">
+                    {eu ? <span className="text-[13px] text-muted-foreground">{ACESSOS.find(([id]) => id === u.role)?.[1] ?? "Administrador"}</span> : (
+                      <Escolha rotulo={`Acesso de ${u.name}`} valor={u.role ?? ""} vazio="Escolher acesso" semVazio onChange={(x) => x !== u.role && mudarAcesso(u, x)}
+                        opcoes={[...ACESSOS.map(([id, nome]) => [id, nome] as [string, string]), ...(u.role && ANTIGOS[u.role] ? [[u.role, ANTIGOS[u.role]] as [string, string]] : [])]} />
+                    )}
                   </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="new-password">Senha Inicial</Label>
-                    <Input
-                      id="new-password"
-                      type="password"
-                      placeholder="Mínimo 6 caracteres"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      disabled={isSubmitting}
-                    />
+                  <span className="hidden md:block text-[13px] text-muted-foreground tabular-nums">{quando(a?.ultimoAcesso)}</span>
+                  <div className="flex justify-end">
+                    <Switch checked={u.is_active} disabled={eu} onCheckedChange={(x) => mudarStatus(u, x)}
+                      aria-label={`${u.name} ativo`} title={eu ? "Você não pode desativar o próprio acesso" : u.is_active ? "Desativar bloqueia o login" : "Ativar libera o login"} />
                   </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="new-role">Perfil de Acesso</Label>
-                    <Select
-                      value={newRole}
-                      onValueChange={(v: AppRoleType) => setNewRole(v)}
-                      disabled={isSubmitting}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Selecione o perfil" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <OpcoesPerfil />
-                      </SelectContent>
-                    </Select>
-                    <p className="text-xs text-muted-foreground">
-                      Admin: técnico • Gestão: metas e operações • Sócio: estratégico • Operacional/Visualizador: consulta • Somente indicadores: só a tela de Indicadores por área
-                    </p>
-                  </div>
-
-                  <div className="flex gap-3 pt-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setIsDialogOpen(false)}
-                      className="flex-1"
-                      disabled={isSubmitting}
-                    >
-                      Cancelar
-                    </Button>
-                    <Button
-                      type="submit"
-                      className="flex-1"
-                      disabled={isSubmitting}
-                      style={{ backgroundColor: '#FB7435' }}
-                    >
-                      {isSubmitting ? (
-                        <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          Criando...
-                        </>
-                      ) : (
-                        'Criar Usuário'
-                      )}
-                    </Button>
-                  </div>
-                </form>
-              </DialogContent>
-            </Dialog>
-          </div>
-
-          {/* Users Table */}
-          <Card>
-            <CardContent className="p-0">
-              {isLoading ? (
-                <div className="flex items-center justify-center py-12">
-                  <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
                 </div>
-              ) : users.length === 0 ? (
-                <div className="text-center py-12 text-muted-foreground">
-                  Nenhum usuário cadastrado.
-                </div>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Nome</TableHead>
-                      <TableHead>Email</TableHead>
-                      <TableHead>Perfil</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Criado em</TableHead>
-                      <TableHead className="text-right">Ações</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {users.map((u) => (
-                      <TableRow key={u.id}>
-                        <TableCell className="font-medium">{u.name}</TableCell>
-                        <TableCell>{u.email}</TableCell>
-                        <TableCell>
-                          <Select
-                            value={u.role || 'none'}
-                            onValueChange={(v) => {
-                              if (v !== 'none') {
-                                assignRole(u.user_id, v as AppRoleType);
-                              }
-                            }}
-                            disabled={u.user_id === user?.id}
-                          >
-                            <SelectTrigger className="w-44">
-                              <SelectValue>
-                                {getRoleBadge(u.role)}
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectContent>
-                              <OpcoesPerfil curto />
-                            </SelectContent>
-                          </Select>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            <Switch
-                              checked={u.is_active}
-                              onCheckedChange={() => toggleUserStatus(u.user_id, u.is_active)}
-                              disabled={u.user_id === user?.id}
-                            />
-                            <span className={u.is_active ? 'text-green-600' : 'text-muted-foreground'}>
-                              {u.is_active ? 'Ativo' : 'Inativo'}
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          {new Date(u.created_at).toLocaleDateString('pt-BR')}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {u.user_id === user?.id && (
-                            <Badge variant="outline" className="text-xs">
-                              Você
-                            </Badge>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
+              );
+            })}
+          </section>
+        )}
 
-          {/* Permission Info */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Perfis de Permissão</CardTitle>
-              <CardDescription>
-                Entenda as diferenças entre os níveis de acesso
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                <div className="p-4 rounded-lg border border-primary/20 bg-primary/5">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Shield className="w-5 h-5 text-primary" />
-                    <h3 className="font-semibold">Administrador</h3>
-                  </div>
-                  <ul className="text-sm text-muted-foreground space-y-1">
-                    <li>• Acesso técnico ao sistema</li>
-                    <li>• Cadastrar e gerenciar usuários</li>
-                    <li>• Atualizar dados e integrações</li>
-                  </ul>
-                </div>
-                <div className="p-4 rounded-lg border border-primary/20 bg-primary/5">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Shield className="w-5 h-5 text-primary" />
-                    <h3 className="font-semibold">Gestão</h3>
-                  </div>
-                  <ul className="text-sm text-muted-foreground space-y-1">
-                    <li>• Visualizar e editar metas</li>
-                    <li>• Acompanhar progresso</li>
-                    <li>• Apresentar resultados</li>
-                  </ul>
-                </div>
-                <div className="p-4 rounded-lg border border-border bg-muted/30">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Shield className="w-5 h-5 text-muted-foreground" />
-                    <h3 className="font-semibold">Sócio</h3>
-                  </div>
-                  <ul className="text-sm text-muted-foreground space-y-1">
-                    <li>• Visualizar metas e progresso</li>
-                    <li>• Acompanhar alertas</li>
-                    <li>• Acesso ao dashboard</li>
-                  </ul>
-                </div>
-                <div className="p-4 rounded-lg border border-border bg-muted/30">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Eye className="w-5 h-5 text-muted-foreground" />
-                    <h3 className="font-semibold">Operacional</h3>
-                  </div>
-                  <ul className="text-sm text-muted-foreground space-y-1">
-                    <li>• Dados operacionais</li>
-                    <li>• Sem acesso a metas</li>
-                  </ul>
-                </div>
-                <div className="p-4 rounded-lg border border-border bg-muted/30">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Eye className="w-5 h-5 text-muted-foreground" />
-                    <h3 className="font-semibold">Visualizador</h3>
-                  </div>
-                  <ul className="text-sm text-muted-foreground space-y-1">
-                    <li>• Acesso apenas ao dashboard</li>
-                    <li>• Não pode alterar dados</li>
-                  </ul>
-                </div>
-                <div className="p-4 rounded-lg border border-border bg-muted/30">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Gauge className="w-5 h-5 text-muted-foreground" />
-                    <h3 className="font-semibold">Somente indicadores</h3>
-                  </div>
-                  <ul className="text-sm text-muted-foreground space-y-1">
-                    <li>• Vê só a tela de Indicadores por área</li>
-                    <li>• Pode abrir o POP e atualizar do Asana</li>
-                    <li>• Sem acesso a clientes, valores e prospecção</li>
-                  </ul>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </main>
-
-        {/* Footer */}
-        <footer className="border-t border-border bg-card/50 py-6">
-          <div className="container text-center text-sm text-muted-foreground">
-            WSA • Sistema de Gestão
-          </div>
-        </footer>
-      </>
+        <details className="text-[13px] text-muted-foreground">
+          <summary className="cursor-pointer hover:text-foreground w-fit">O que cada acesso permite</summary>
+          <ul className="mt-3 space-y-1.5 max-w-[75ch]">
+            {ACESSOS.map(([id, nome, texto]) => <li key={id}><span className="text-foreground">{nome}:</span> {texto}.</li>)}
+          </ul>
+        </details>
+      </div>
     </AppShell>
+  );
+}
+
+function NovoUsuario({ onPronto }: { onPronto: (texto: string) => void }) {
+  const [f, setF] = useState({ nome: "", email: "", senha: "", perfil: "viewer" });
+  const [erro, setErro] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+
+  const criar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErro(null);
+    setEnviando(true);
+    try {
+      const j = await chamarUsuarios({ acao: "criar", ...f });
+      onPronto(j.aviso ?? `${f.nome.trim()} já pode entrar com o e-mail e a senha que você definiu.`);
+    } catch (x) {
+      setErro(x instanceof Error ? x.message : "Não foi possível criar o usuário.");
+      setEnviando(false);
+    }
+  };
+
+  const campo = (id: "nome" | "email" | "senha", rotulo: string, extra: React.ComponentProps<typeof Input>) => (
+    <div className="space-y-1.5">
+      <Label htmlFor={`novo-${id}`} className="text-[13px] font-normal text-muted-foreground">{rotulo}</Label>
+      <Input id={`novo-${id}`} value={f[id]} onChange={(e) => setF({ ...f, [id]: e.target.value })} required disabled={enviando} {...extra} />
+    </div>
+  );
+
+  return (
+    <form onSubmit={criar} className="border-y border-border py-6 space-y-5">
+      <Titulo>Novo usuário</Titulo>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        {campo("nome", "Nome", { autoFocus: true, autoComplete: "off" })}
+        {campo("email", "E-mail", { type: "email", autoComplete: "off" })}
+        {campo("senha", "Senha inicial (mínimo 8 caracteres)", { type: "password", minLength: 8, autoComplete: "new-password" })}
+      </div>
+      <fieldset className="space-y-2" disabled={enviando}>
+        <legend className="text-[13px] text-muted-foreground mb-2">Acesso</legend>
+        {ACESSOS.map(([id, nome, texto]) => (
+          <label key={id} className="flex items-baseline gap-2.5 text-[13px] cursor-pointer w-fit">
+            <input type="radio" name="acesso" value={id} checked={f.perfil === id} onChange={() => setF({ ...f, perfil: id })} className="accent-primary translate-y-[2px]" />
+            <span><span className="text-foreground">{nome}</span> <span className="text-muted-foreground">{texto}</span></span>
+          </label>
+        ))}
+      </fieldset>
+      {erro && <p role="alert" className="text-[13px] text-destructive dark:text-red-400">{erro}</p>}
+      <div className="flex flex-wrap items-center gap-4">
+        <Button type="submit" size="sm" disabled={enviando}>{enviando ? "Criando…" : "Criar usuário"}</Button>
+        <p className="text-[13px] text-muted-foreground">O painel não envia e-mail: passe a senha para a pessoa.</p>
+      </div>
+    </form>
   );
 }
 

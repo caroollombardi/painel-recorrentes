@@ -1,32 +1,21 @@
-import { ReactNode, useState, useRef, useEffect } from "react";
+import { ReactNode, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
-  Home, Users, Filter as FunnelIcon, Target, Settings as SettingsIcon,
-  UsersRound, Upload, PanelLeftClose, PanelLeft, Menu, X, Search, Gauge, FileCheck2, FolderKanban,
+  Home, Users, Filter as FunnelIcon, Settings as SettingsIcon,
+  UsersRound, Upload, PanelLeftClose, PanelLeft, Menu, X, Gauge, FileCheck2, FolderKanban, Moon, Sun, LogOut,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
-import { ThemeToggle } from "@/components/dashboard/ThemeToggle";
-import { UserProfileDropdown } from "@/components/dashboard/UserProfileDropdown";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import wsaLogo from "@/assets/wsa-logo.png";
 import wsaLogoDark from "@/assets/wsa-logo-dark.png";
-
-interface AppShellProps {
-  children: ReactNode;
-  /** Controles específicos da página, exibidos na barra superior. */
-  actions?: ReactNode;
-  /**
-   * Telas que já têm painel lateral próprio (como Horas) pedem a
-   * navegação recolhida, para não ficarem com duas barras.
-   */
-  defaultCollapsed?: boolean;
-}
 
 interface ItemNav {
   label: string;
   icon: typeof Home;
   path: string;
-  restrito?: "admin" | "gestao";
+  restrito?: "admin";
 }
 
 const NAVEGACAO: ItemNav[] = [
@@ -39,21 +28,26 @@ const NAVEGACAO: ItemNav[] = [
 ];
 
 const ADMINISTRACAO: ItemNav[] = [
-  { label: "Metas 2026", icon: Target, path: "/metas-2026", restrito: "gestao" },
   { label: "Atualizar dados", icon: Upload, path: "/admin", restrito: "admin" },
   { label: "Usuários", icon: UsersRound, path: "/users", restrito: "admin" },
-  { label: "Configurações", icon: SettingsIcon, path: "/settings", restrito: "gestao" },
+  { label: "Configurações", icon: SettingsIcon, path: "/settings", restrito: "admin" },
 ];
 
-export function AppShell({ children, actions, defaultCollapsed = false }: AppShellProps) {
+// O menu é montado de novo a cada tela: sem guardar a escolha, ele reabria ao navegar
+const CHAVE_MENU = "wsa_menu_recolhido";
+const lerMenu = () => { try { return localStorage.getItem(CHAVE_MENU) === "1"; } catch { return false; } };
+
+export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { isAdmin, hasRole, user, signOut, somenteIndicadores } = useAuth();
+  const { isAdmin, user, signOut, somenteIndicadores } = useAuth();
   const { isDark, toggle: alternarTema } = useTheme();
-  const [recolhida, setRecolhida] = useState(defaultCollapsed);
+  const [recolhida, setRecolhida] = useState(lerMenu);
   const [menuMobile, setMenuMobile] = useState(false);
-  const [busca, setBusca] = useState("");
-  const campoBusca = useRef<HTMLInputElement>(null);
+  const alternarMenu = () => setRecolhida((v) => {
+    try { localStorage.setItem(CHAVE_MENU, v ? "0" : "1"); } catch { /* sem armazenamento, vale só nesta tela */ }
+    return !v;
+  });
 
   // Perfil "indicadores" só enxerga a própria tela.
   const inicio = somenteIndicadores ? "/indicadores" : "/";
@@ -61,43 +55,39 @@ export function AppShell({ children, actions, defaultCollapsed = false }: AppShe
     ? NAVEGACAO.filter((i) => i.path === "/indicadores")
     : NAVEGACAO;
 
-  // Ctrl+K / Cmd+K foca a busca de qualquer lugar do sistema.
-  useEffect(() => {
-    const atalho = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        campoBusca.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", atalho);
-    return () => window.removeEventListener("keydown", atalho);
-  }, []);
-
   const podeVer = (item: ItemNav) => {
     if (somenteIndicadores) return false;
-    if (!item.restrito) return true;
-    if (item.restrito === "admin") return isAdmin;
-    return isAdmin || hasRole("socio") || hasRole("gestao");
+    return !item.restrito || isAdmin;
   };
 
   const administracao = ADMINISTRACAO.filter(podeVer);
   const ativo = (path: string) => path === "/" ? pathname === "/" : pathname.startsWith(path);
 
-  // Busca transversal: leva direto ao módulo, de qualquer tela.
-  const buscar = (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = busca.trim().toLowerCase();
-    if (!q) return;
-    const alvo = [...navegacao, ...administracao].find((i) =>
-      i.label.toLowerCase().includes(q) || i.path.slice(1).includes(q));
-    if (alvo) { navigate(alvo.path); setBusca(""); }
-  };
+  const email = user?.email ?? "";
+  const nome = String(user?.user_metadata?.name || email.split("@")[0] || "Conta");
+  const iniciais = (nome.split(/[\s.]+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("") || "?").toUpperCase();
 
-  const hoje = new Date().toLocaleDateString("pt-BR", {
-    weekday: "short", day: "2-digit", month: "long", year: "numeric",
-  });
+  const Conta = ({ recolhida }: { recolhida: boolean }) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger title={recolhida ? nome : undefined} aria-label={`Conta de ${nome}`}
+        className={cn("w-full flex items-center gap-2.5 h-10 rounded-lg text-sidebar-foreground hover:text-sidebar-accent-foreground hover:bg-sidebar-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+          recolhida ? "justify-center" : "px-2")}>
+        <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-[10px] font-semibold flex items-center justify-center shrink-0">{iniciais}</span>
+        {!recolhida && <span className="text-[13px] truncate">{nome}</span>}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" className="w-56">
+        {email && <p className="px-2 py-1.5 text-xs text-muted-foreground truncate">{email}</p>}
+        <DropdownMenuItem onClick={alternarTema} className="cursor-pointer">
+          {isDark ? <Sun className="w-4 h-4 mr-2" /> : <Moon className="w-4 h-4 mr-2" />}{isDark ? "Modo claro" : "Modo escuro"}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={async () => { await signOut(); navigate("/auth"); }} className="cursor-pointer">
+          <LogOut className="w-4 h-4 mr-2" />Sair
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
-  const Navegacao = ({ aoNavegar }: { aoNavegar?: () => void }) => (
+  const Navegacao = ({ aoNavegar, recolhida }: { aoNavegar?: () => void; recolhida: boolean }) => (
     <nav className="flex-1 overflow-y-auto py-3">
       <ul className="space-y-px">
         {navegacao.map((item) => (
@@ -151,12 +141,13 @@ export function AppShell({ children, actions, defaultCollapsed = false }: AppShe
           </button>
         </div>
 
-        <Navegacao />
+        <Navegacao recolhida={recolhida} />
 
-        <div className="p-2 shrink-0">
+        <div className="p-2 shrink-0 border-t border-sidebar-border space-y-px">
+          <Conta recolhida={recolhida} />
           <button
-            onClick={() => setRecolhida((v) => !v)}
-            className="w-full flex items-center gap-3 px-3 h-9 rounded-lg text-sidebar-foreground hover:text-sidebar-accent-foreground hover:bg-sidebar-accent transition-colors"
+            onClick={alternarMenu}
+            className={cn("w-full flex items-center gap-3 h-9 rounded-lg text-sidebar-foreground hover:text-sidebar-accent-foreground hover:bg-sidebar-accent transition-colors", recolhida ? "justify-center" : "px-3")}
             aria-label={recolhida ? "Expandir navegação" : "Recolher navegação"}
           >
             {recolhida ? <PanelLeft className="w-4 h-4 shrink-0" /> : <PanelLeftClose className="w-4 h-4 shrink-0" />}
@@ -176,54 +167,22 @@ export function AppShell({ children, actions, defaultCollapsed = false }: AppShe
                 <X className="w-5 h-5 text-sidebar-foreground" />
               </button>
             </div>
-            <Navegacao aoNavegar={() => setMenuMobile(false)} />
+            <Navegacao recolhida={false} aoNavegar={() => setMenuMobile(false)} />
+            <div className="p-2 shrink-0 border-t border-sidebar-border"><Conta recolhida={false} /></div>
           </aside>
         </div>
       )}
 
       <div className={cn("transition-[padding] duration-200", recolhida ? "lg:pl-[64px]" : "lg:pl-[200px]")}>
-        {/* Barra superior: contexto e ações, sem navegação duplicada */}
-        <header className="sticky top-0 z-20 h-16 bg-background/85 backdrop-blur border-b border-border">
-          <div className="h-full px-4 sm:px-6 flex items-center gap-3">
-            <button
-              onClick={() => setMenuMobile(true)}
-              className="lg:hidden w-9 h-9 rounded-lg hover:bg-muted flex items-center justify-center"
-              aria-label="Abrir menu"
-            >
-              <Menu className="w-5 h-5 text-foreground" />
-            </button>
-
-            {somenteIndicadores ? (
-              <div className="flex-1" />
-            ) : (
-              <form onSubmit={buscar} className="relative flex-1 max-w-2xl">
-                <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  ref={campoBusca}
-                  type="text"
-                  value={busca}
-                  onChange={(e) => setBusca(e.target.value)}
-                  placeholder="Buscar um módulo"
-                  className="w-full pl-9 pr-16 h-9 rounded-lg border border-border bg-card text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-                />
-                <kbd className="hidden sm:flex absolute right-2.5 top-1/2 -translate-y-1/2 items-center gap-0.5 h-5 px-1.5 rounded border border-border bg-muted text-[10px] font-medium text-muted-foreground pointer-events-none">
-                  Ctrl K
-                </kbd>
-              </form>
-            )}
-
-            <div className="flex-1" />
-            <p className="hidden lg:block text-sm text-muted-foreground first-letter:uppercase">{hoje}</p>
-            {actions}
-            <ThemeToggle isDark={isDark} onToggle={alternarTema} />
-            <UserProfileDropdown
-              name={user?.user_metadata?.name || user?.email || ""}
-              onLogout={async () => { await signOut(); navigate("/auth"); }}
-            />
-          </div>
+        {/* No computador a tela começa direto no conteúdo; no celular, só o botão do menu */}
+        <header className="lg:hidden sticky top-0 z-20 h-14 px-4 flex items-center gap-3 bg-background/90 backdrop-blur border-b border-border">
+          <button onClick={() => setMenuMobile(true)} className="w-9 h-9 -ml-2 rounded-lg hover:bg-muted flex items-center justify-center" aria-label="Abrir menu">
+            <Menu className="w-5 h-5 text-foreground" />
+          </button>
+          <button onClick={() => navigate(inicio)} aria-label="Ir para o início"><img src={wsaLogo} alt="WSA" className="h-9 w-auto dark:invert" /></button>
         </header>
 
-        <main className="px-4 sm:px-6 pt-4 pb-8 w-full max-w-[1400px] mx-auto overflow-x-hidden">{children}</main>
+        <main className="px-4 sm:px-6 pt-4 lg:pt-8 pb-8 w-full max-w-[1400px] mx-auto overflow-x-hidden">{children}</main>
       </div>
     </div>
   );

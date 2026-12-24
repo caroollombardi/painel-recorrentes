@@ -11,7 +11,7 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children, requireAdmin = false, allowedRoles, permitirIndicadores = false }: ProtectedRouteProps) {
-  const { user, isAdmin, isLoading, rolesCarregados, somenteIndicadores, hasRole } = useAuth();
+  const { user, isAdmin, isLoading, rolesCarregados, desativado, somenteIndicadores, hasRole, signOut } = useAuth();
   const location = useLocation();
 
   // Espera saber o perfil antes de mostrar qualquer tela.
@@ -25,6 +25,15 @@ export function ProtectedRoute({ children, requireAdmin = false, allowedRoles, p
 
   if (!user) {
     return <Navigate to="/auth" state={{ from: location }} replace />;
+  }
+
+  if (desativado) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-background text-center px-6">
+        <p className="text-sm text-foreground">Seu acesso ao painel foi desativado. Fale com a administração do escritório.</p>
+        <button onClick={signOut} className="text-[13px] text-foreground underline underline-offset-4 decoration-primary">Sair</button>
+      </div>
+    );
   }
 
   // Perfil "indicadores": só a tela de Indicadores por área.
