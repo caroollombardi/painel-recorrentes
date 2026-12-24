@@ -6,13 +6,18 @@ import { supabase } from "@/integrations/supabase/client";
 
 interface Etapa { nome: string; rota: string; /** Rota que lê por partes: diz o que falta e como continuar. */ continua?: (j: any) => string | null }
 
-const CARTEIRA: Etapa = { nome: "carteira de projetos", rota: "/api/sync-carteira", continua: (j) => (j.pendentes ? `?rodada=${encodeURIComponent(j.rodada)}` : null) };
-// Duas filas: uma só demora demais, e tudo junto passa do limite de uso do Asana
-const FILAS: Etapa[][] = [
-  [{ nome: "clientes recorrentes", rota: "/api/asana-recorrentes" }, { nome: "mês anterior dos recorrentes", rota: "/api/asana-recorrentes?mes=anterior" }, { nome: "indicadores de Contratos", rota: "/api/sync-contratos" }, { nome: "registros na junta", rota: "/api/asana-registros" }],
-  [CARTEIRA, { nome: "prospecção", rota: "/api/asana-prospeccao" }, { nome: "indicadores de Societário", rota: "/api/sync-societario", continua: (j) => (j.pendentes ? "" : null) }],
+// Uma de cada vez: duas leituras juntas passam do limite de uso do Asana e voltam pela metade
+const ETAPAS: Etapa[] = [
+  { nome: "clientes recorrentes", rota: "/api/asana-recorrentes" },
+  { nome: "carteira de projetos", rota: "/api/sync-carteira", continua: (j) => (j.pendentes ? `?rodada=${encodeURIComponent(j.rodada)}` : null) },
+  { nome: "indicadores de Contratos", rota: "/api/sync-contratos" },
+  { nome: "indicadores de Societário", rota: "/api/sync-societario", continua: (j) => (j.pendentes ? "" : null) },
+  { nome: "prospecção", rota: "/api/asana-prospeccao" },
+  { nome: "registros na junta", rota: "/api/asana-registros" },
+  { nome: "mês anterior dos recorrentes", rota: "/api/asana-recorrentes?mes=anterior" },
 ];
-const TOTAL = FILAS.flat().length;
+const TOTAL = ETAPAS.length;
+const PAUSA_MS = 60_000; // o limite de uso do Asana é contado por minuto
 const MAX_PARTES = 6;
 
 export interface EstadoAtualizacao { rodando: boolean; feitas: number; total: number; resultado: { texto: string; erro: boolean } | null }
@@ -49,17 +54,21 @@ export async function atualizarTudo(): Promise<void> {
   if (estado.rodando) return;
   mudar({ rodando: true, feitas: 0, resultado: null });
   const falhas: string[] = [];
-  await Promise.all(FILAS.map(async (fila) => {
-    for (const e of fila) {
-      try { await rodarEtapa(e); } catch (err) { console.error("[atualizar]", e.nome, err); falhas.push(e.nome); }
-      mudar({ feitas: estado.feitas + 1 });
-      window.dispatchEvent(new Event(EVENTO));
-    }
-  }));
+  for (const e of ETAPAS) {
+    try {
+      await rodarEtapa(e).catch(async (err) => {
+        console.warn("[atualizar] nova tentativa:", e.nome, err);
+        await new Promise((ok) => setTimeout(ok, PAUSA_MS));
+        return rodarEtapa(e);
+      });
+    } catch (err) { console.error("[atualizar]", e.nome, err); falhas.push(e.nome); }
+    mudar({ feitas: estado.feitas + 1 });
+    window.dispatchEvent(new Event(EVENTO));
+  }
   mudar({
     rodando: false,
     resultado: falhas.length
-      ? { erro: true, texto: `Não atualizou: ${falhas.join(", ")}. O resto está em dia. Tente de novo em 1 minuto.` }
+      ? { erro: true, texto: `Não atualizou: ${falhas.join(", ")}. O resto está em dia. Tente de novo em alguns minutos.` }
       : { erro: false, texto: "Tudo atualizado agora" },
   });
 }
