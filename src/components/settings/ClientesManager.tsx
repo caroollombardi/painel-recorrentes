@@ -74,6 +74,12 @@ interface Orfao { valor: string; lancamentos: number }
 const contratoVigente = (c: Cliente): Contrato | null =>
   c.cliente_contratos?.find(k => k.vigencia_fim === null) ?? null;
 
+/** O que vale hoje. Um reajuste com data futura só entra no painel quando a data chegar. */
+const contratoDeHoje = (c: Cliente): Contrato | null => {
+  const dia = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+  return c.cliente_contratos?.find(k => k.vigencia_inicio <= dia && (!k.vigencia_fim || k.vigencia_fim >= dia)) ?? null;
+};
+
 const historico = (c: Cliente): Contrato[] =>
   [...(c.cliente_contratos ?? [])].sort((a, b) =>
     b.vigencia_inicio.localeCompare(a.vigencia_inicio));
@@ -111,7 +117,7 @@ export default function ClientesManager() {
     const valores: ContractValue[] = lista
       .filter(c => c.ativo)
       .map(c => {
-        const v = contratoVigente(c);
+        const v = contratoDeHoje(c);
         return v
           ? { cliente: c.nome, valorMensalPago: Number(v.valor_mensal), valorMensalCredito: Number(v.valor_credito) }
           : null;
@@ -123,9 +129,10 @@ export default function ClientesManager() {
       const { data: existente } = await supabase
         .from("dashboard_data").select("id").eq("file_name", CONFIG_FILE_NAME).maybeSingle();
       if (existente) {
-        await supabase.from("dashboard_data")
+        const { error } = await supabase.from("dashboard_data")
           .update({ data: valores as any, updated_at: new Date().toISOString() })
           .eq("id", existente.id);
+        if (error) throw error;
       } else {
         await supabase.from("dashboard_data")
           .insert({ file_name: CONFIG_FILE_NAME, data: valores as any });
