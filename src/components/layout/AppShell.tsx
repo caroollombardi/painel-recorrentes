@@ -2,7 +2,7 @@ import { ReactNode, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
   Home, Users, Filter as FunnelIcon, Settings as SettingsIcon,
-  UsersRound, PanelLeftClose, PanelLeft, Menu, X, Gauge, FileCheck2, FolderKanban, Moon, Sun, LogOut,
+  UsersRound, PanelLeftClose, PanelLeft, Menu, X, Gauge, FileCheck2, FolderKanban, Moon, Sun, LogOut, Workflow, Network, Library, SlidersHorizontal,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
@@ -15,7 +15,7 @@ interface ItemNav {
   label: string;
   icon: typeof Home;
   path: string;
-  restrito?: "admin";
+  restrito?: "admin" | "gestao";
 }
 
 const NAVEGACAO: ItemNav[] = [
@@ -25,6 +25,13 @@ const NAVEGACAO: ItemNav[] = [
   { label: "Funil de prospecção", icon: FunnelIcon, path: "/prospeccao" },
   { label: "Registros na junta", icon: FileCheck2, path: "/registros" },
   { label: "Indicadores por área", icon: Gauge, path: "/indicadores" },
+  { label: "Processos", icon: Workflow, path: "/processos" },
+];
+// Aparecem abaixo de Processos quando o módulo está aberto
+const PROCESSOS: ItemNav[] = [
+  { label: "Cadeia de valor", icon: Network, path: "/processos/cadeia" },
+  { label: "Biblioteca", icon: Library, path: "/processos/biblioteca" },
+  { label: "Estrutura", icon: SlidersHorizontal, path: "/processos/estrutura", restrito: "gestao" },
 ];
 
 const ADMINISTRACAO: ItemNav[] = [
@@ -39,7 +46,7 @@ const lerMenu = () => { try { return localStorage.getItem(CHAVE_MENU) === "1"; }
 export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { isAdmin, user, signOut, somenteIndicadores } = useAuth();
+  const { isAdmin, hasRole, user, signOut, somenteIndicadores } = useAuth();
   const { isDark, toggle: alternarTema } = useTheme();
   const [recolhida, setRecolhida] = useState(lerMenu);
   const [menuMobile, setMenuMobile] = useState(false);
@@ -50,9 +57,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   // Perfil "indicadores" só enxerga a própria tela.
   const inicio = somenteIndicadores ? "/indicadores" : "/";
-  const navegacao = somenteIndicadores
-    ? NAVEGACAO.filter((i) => i.path === "/indicadores")
-    : NAVEGACAO;
+  const base = somenteIndicadores ? NAVEGACAO.filter((i) => i.path === "/indicadores" || i.path === "/processos") : NAVEGACAO;
+  const subitens = PROCESSOS.filter((i) => !i.restrito || isAdmin || hasRole("gestao"));
+  const navegacao = pathname.startsWith("/processos") ? base.flatMap((i) => (i.path === "/processos" ? [i, ...subitens] : [i])) : base;
+  const ehSub = (item: ItemNav) => PROCESSOS.includes(item);
 
   const podeVer = (item: ItemNav) => {
     if (somenteIndicadores) return false;
@@ -60,7 +68,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   };
 
   const administracao = ADMINISTRACAO.filter(podeVer);
-  const ativo = (path: string) => path === "/" ? pathname === "/" : pathname.startsWith(path);
+  const ativo = (path: string) => (path === "/" ? pathname === "/"
+    : path === "/processos" ? pathname.startsWith(path) && !subitens.some((i) => pathname.startsWith(i.path)) : pathname.startsWith(path));
 
   const email = user?.email ?? "";
   const nome = String(user?.user_metadata?.name || email.split("@")[0] || "Conta");
@@ -90,7 +99,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <nav className="flex-1 overflow-y-auto py-3">
       <ul className="space-y-px">
         {navegacao.map((item) => (
-          <li key={item.path}>
+          <li key={item.path} className={cn(ehSub(item) && !recolhida && "pl-4")}>
             <BotaoNav item={item} ativo={ativo(item.path)} recolhida={recolhida}
               onClick={() => { navigate(item.path); aoNavegar?.(); }} />
           </li>

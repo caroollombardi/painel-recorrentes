@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 const ACESSOS: [string, string, string][] = [
   ["admin", "Administrador", "Vê tudo, atualiza dados, muda configurações e gerencia usuários"],
   ["viewer", "Visualizador", "Vê todas as telas, sem a parte de Administração"],
-  ["indicadores", "Só indicadores", "Vê apenas Indicadores por área"],
+  ["indicadores", "Indicadores e processos", "Vê Indicadores por área e os processos publicados"],
 ];
 // Perfis antigos: não são oferecidos, mas continuam legíveis para quem já tem
 const ANTIGOS: Record<string, string> = { gestao: "Gestão", socio: "Sócio", operacional: "Operacional" };
