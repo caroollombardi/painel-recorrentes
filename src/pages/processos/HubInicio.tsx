@@ -1,12 +1,12 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ChevronRight, Plus, Search } from "lucide-react";
 import { Acao, FOCO, Numero, Pagina, Titulo } from "@/components/minimal";
 import { NovoProcesso, revisaoVencida, TelaHub, textoStatus } from "@/components/processos/comum";
-import { rpc, useHub, usePermissoes, type ProcessoLista } from "@/lib/processos/dados";
+import { linkDoAchado, useBusca } from "@/lib/processos/busca";
+import { useHub, usePermissoes, type ProcessoLista } from "@/lib/processos/dados";
 import { cn } from "@/lib/utils";
 
-interface Achado { tipo: "processo" | "atividade" | "documento"; processo_id: string; atividade_id: string | null; codigo: string; titulo: string; detalhe: string }
 const GRUPO = { processo: "Processos", atividade: "Atividades", documento: "Documentos" };
 
 export default function HubInicio() {
@@ -15,15 +15,7 @@ export default function HubInicio() {
   const { edita, veTudo } = usePermissoes();
   const [novo, setNovo] = useState(false);
   const [q, setQ] = useState("");
-  const [achados, setAchados] = useState<Achado[] | null>(null);
-  const [falhou, setFalhou] = useState(false);
-
-  useEffect(() => {
-    if (q.trim().length < 2) { setAchados(null); return; }
-    let vivo = true;
-    const t = setTimeout(() => rpc<Achado[]>("ph_buscar", { q }).then((r) => { if (vivo) { setAchados(r ?? []); setFalhou(false); } }).catch(() => vivo && setFalhou(true)), 250);
-    return () => { vivo = false; clearTimeout(t); };
-  }, [q]);
+  const { achados, falhou } = useBusca(q);
 
   const ativos = hub.processos.filter((p) => !p.arquivado_em), reais = ativos.filter((p) => !p.demonstrativo), exemplos = ativos.length - reais.length;
   const conta = (f: (p: ProcessoLista) => boolean) => reais.filter(f).length;
@@ -63,7 +55,7 @@ export default function HubInicio() {
                 return itens.length > 0 && (
                   <div key={t}><Titulo>{GRUPO[t]}</Titulo><ul className="mt-1">{itens.map((a, i) => (
                     <li key={i} className="border-b border-border/60 py-2 text-[13px]">
-                      <Link to={`/processos/${a.processo_id}${a.atividade_id ? `?aba=fluxo&atividade=${a.atividade_id}` : ""}`} className="text-foreground hover:underline underline-offset-4">{a.titulo}</Link>
+                      <Link to={linkDoAchado(a)} className="text-foreground hover:underline underline-offset-4">{a.titulo}</Link>
                       <span className="block text-xs text-muted-foreground">{a.codigo} · {a.detalhe}</span>
                     </li>
                   ))}</ul></div>

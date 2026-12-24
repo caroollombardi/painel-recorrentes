@@ -5,7 +5,7 @@ import { Acao, FOCO, Pagina, Titulo } from "@/components/minimal";
 import { Migalhas, NovoProcesso, TelaHub, textoStatus } from "@/components/processos/comum";
 import { useHub, usePermissoes, type ProcessoLista } from "@/lib/processos/dados";
 import { cn } from "@/lib/utils";
-import { CADEIA, explicar, PERGUNTAS, type Explicacao } from "@/lib/processos/cadeia-textos";
+import { CADEIA, cobertura, explicar, PERGUNTAS, type Explicacao } from "@/lib/processos/cadeia-textos";
 import { NIVEL, TIPO_MACRO, type Macro, type TipoMacro } from "@/lib/processos/tipos";
 
 /** N1: a cadeia. Clicar num macroprocesso (N2) mostra os processos dele (N3 a N5). */
@@ -18,16 +18,17 @@ export default function Cadeia() {
   const aberto = hub.macros.find((m) => m.id === params.get("macro"));
   const explicacao = aberto && explicar(aberto.nome);
   const ativos = hub.processos.filter((p) => !p.arquivado_em);
-  const quantos = (m: Macro) => ativos.filter((p) => p.macroprocesso_id === m.id).length;
+  const feito = cobertura(hub.macros, hub.processos);
+  const plural = (n: number) => `${n} ${n === 1 ? "processo" : "processos"}`;
 
   const item = (m: Macro, seta = false) => {
-    const n = quantos(m), sel = aberto?.id === m.id;
+    const n = feito.por(m.id), sel = aberto?.id === m.id;
     return (
-      <button key={m.id} onClick={() => setParams(sel ? {} : { macro: m.id })} aria-pressed={sel}
-        className={cn("relative text-left min-h-[64px] px-3 py-2.5 border transition-colors", FOCO, "rounded-none", sel ? "border-primary bg-card" : "border-border bg-card hover:border-foreground/40", seta && "sm:pl-6")}
-        style={seta ? { clipPath: "polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%, 12px 50%)", border: 0, background: sel ? "hsl(var(--primary) / 0.18)" : "hsl(var(--foreground) / 0.07)" } : undefined}>
-        <span className="block text-[13px] leading-snug text-foreground">{m.nome}</span>
-        <span className="block text-xs text-muted-foreground mt-0.5">{n ? `${n} ${n === 1 ? "processo" : "processos"}` : "sem processos"}</span>
+      <button key={m.id} onClick={() => setParams(sel ? {} : { macro: m.id })} aria-pressed={sel} title={n ? undefined : "Ainda sem processo escrito"}
+        className={cn("group relative text-left min-h-[64px] px-3 py-2.5 border transition-colors", FOCO, "rounded-none", sel ? "border-primary bg-card" : n ? "border-border bg-card hover:border-foreground/40" : "border-border/60 hover:border-foreground/40", seta && "sm:pl-6")}
+        style={seta ? { clipPath: "polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%, 12px 50%)", border: 0, background: sel ? "hsl(var(--primary) / 0.18)" : `hsl(var(--foreground) / ${n ? 0.1 : 0.035})` } : undefined}>
+        <span className={cn("block text-[13px] leading-snug", n || sel ? "text-foreground" : "text-muted-foreground group-hover:text-foreground")}>{m.nome}</span>
+        <span className={n ? "block text-xs text-muted-foreground mt-0.5" : "sr-only"}>{n ? plural(n) : "sem processos"}</span>
       </button>
     );
   };
@@ -35,7 +36,8 @@ export default function Cadeia() {
 
   return (
     <TelaHub hub={hub}>
-      <Pagina titulo="Cadeia de valor" apoio={<Migalhas itens={[["Processos", "/processos"], ["Cadeia de valor"]]} />}
+      <Pagina titulo="Cadeia de valor" caminho={<Migalhas itens={[["Processos", "/processos"], ["Cadeia de valor"]]} />}
+        apoio={feito.processos ? `${plural(feito.processos)} em ${feito.escritos} dos ${feito.temas} temas.${feito.escritos < feito.temas ? " Os mais claros ainda não foram escritos." : ""}` : "Ainda não há processos publicados."}
         acoes={edita && <Acao icone={Pencil} onClick={() => navegar("/processos/estrutura")}>Editar estrutura</Acao>}>
         <Explica texto={CADEIA} />
         <div className="space-y-2">
@@ -61,7 +63,8 @@ export default function Cadeia() {
   );
 }
 function Explica({ texto }: { texto: Explicacao }) {
-  return <dl className="grid grid-cols-1 sm:grid-cols-3 gap-x-8 gap-y-2 text-[13px]">{PERGUNTAS.map((p, i) => <div key={p}><dt className="text-xs text-muted-foreground">{p}</dt><dd className="text-foreground">{texto[i]}</dd></div>)}</dl>;
+  const partes = PERGUNTAS.map((p, i) => [p, texto[i]] as const).filter(([, t]) => t);
+  return <dl className={cn("grid grid-cols-1 gap-x-8 gap-y-3 text-[13px]", partes.length > 3 ? "sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1.8fr]" : "sm:grid-cols-3")}>{partes.map(([p, t]) => <div key={p}><dt className="text-xs text-muted-foreground">{p}</dt><dd className="text-foreground">{t}</dd></div>)}</dl>;
 }
 function Faixa({ titulo, texto, children }: { titulo: string; texto: string; children: React.ReactNode }) {
   return <section className="grid grid-cols-1 lg:grid-cols-[130px_1fr] gap-x-6 gap-y-2 items-center py-2"><div><h2 className="text-sm font-display font-semibold text-foreground">{titulo}</h2><p className="text-xs text-muted-foreground">{texto}</p></div>{children}</section>;

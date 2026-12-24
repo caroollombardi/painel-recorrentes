@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Archive, ArchiveRestore, Check, Copy, Download, Pencil, PenLine, Plus, Send, Star, Trash2, Undo2, X } from "lucide-react";
 import { Abas, Acao, Aviso, Escolha, Externo, Pagina, Titulo } from "@/components/minimal";
@@ -69,7 +69,7 @@ export default function ProcessoPagina() {
             <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
               <div className="min-w-0">
                 <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">{p.nome}</h1>
-                <p className="text-[13px] text-muted-foreground mt-1.5">{[p.area?.nome, p.responsavel?.nome ?? "sem responsável", `${textoStatus(p)}${p.vigente && !p.arquivado_em ? ` (versão ${p.vigente.numero})` : ""}`].filter(Boolean).join(" · ")}</p>
+                <p className="text-[13px] text-muted-foreground mt-1.5">{[p.area?.nome, p.responsavel?.nome ?? "sem responsável", `${textoStatus(p)}${p.vigente && !p.arquivado_em ? ` (versão ${p.vigente.numero})` : ""}`, versao && `atualizado em ${dataBR(versao.atualizado_em)}`].filter(Boolean).join(" · ")}</p>
               </div>
               <div className="flex flex-wrap items-center gap-x-5">
                 <button onClick={() => fazer(() => alternarFavorito(p))} aria-pressed={p.favorito} className="inline-flex items-center gap-1.5 h-8 text-[13px] font-medium text-foreground hover:text-primary"><Star className={cn("w-3.5 h-3.5", p.favorito && "fill-primary text-primary")} />{p.favorito ? "Favorito" : "Favoritar"}</button>
@@ -92,7 +92,7 @@ export default function ProcessoPagina() {
             : aba === "fluxo" ? <VerFluxo fluxo={lida.fluxo} p={p} hub={hub} escolhida={params.get("atividade")} escolher={(a) => irAba("fluxo", a)} edita={edita && !p.arquivado_em} editar={editarFluxo} />
             : aba === "sobre" ? <Sobre p={p} v={lida.versao} hub={hub} edita={edita} incluirSub={() => setJanela("sub")} duplicar={() => fazer(async () => { const n = await rpc<string>("ph_duplicar", { p_processo: p.id }); navegar(`/processos/${n}`); }, "Processo duplicado")}
                 arquivar={() => fazer(async () => { const { error } = await db.from("ph_processos").update({ arquivado_em: p.arquivado_em ? null : new Date().toISOString() }).eq("id", p.id); if (error) throw error; }, p.arquivado_em ? "Processo restaurado" : "Processo arquivado")} />
-            : <Passos fluxo={lida.fluxo} hub={hub} ver={(a) => irAba("fluxo", a)} edita={edita && !p.arquivado_em} editar={editarFluxo} />}
+            : <Passos fluxo={lida.fluxo} hub={hub} inicial={params.get("atividade")} ver={(a) => irAba("fluxo", a)} edita={edita && !p.arquivado_em} editar={editarFluxo} />}
 
           {janela === "dados" && lida && lida.versao.id === p.aberta?.id && <EditarDados p={p} v={lida.versao} hub={hub} aoFechar={() => setJanela("")} aoSalvar={async () => { await hub.recarregar(); await ler(); setJanela(""); }} />}
           {janela === "sub" && <NovoProcesso hub={hub} aberto inicial={{ pai: p }} aoFechar={() => setJanela("")} aoCriar={(n) => navegar(`/processos/${n}`)} />}
@@ -140,14 +140,21 @@ function SemFluxo({ edita, editar }: { edita: boolean; editar: () => void }) {
 }
 
 /** Leitura em lista: o mesmo conteúdo do fluxo, para quem só quer saber o que fazer. */
-function Passos({ fluxo, hub, ver, edita, editar }: { fluxo: Fluxo; hub: Hub; ver: (id: string) => void; edita: boolean; editar: () => void }) {
+function Passos({ fluxo, hub, inicial, ver, edita, editar }: { fluxo: Fluxo; hub: Hub; inicial: string | null; ver: (id: string) => void; edita: boolean; editar: () => void }) {
   const [aberto, setAberto] = useState<string | null>(null);
+  const lista = useRef<HTMLOListElement>(null);
+  // Quem chega pela busca já encontra o passo aberto
+  useEffect(() => {
+    if (!inicial) return;
+    setAberto(inicial);
+    requestAnimationFrame(() => lista.current?.querySelector(`[data-passo="${CSS.escape(inicial)}"]`)?.scrollIntoView({ block: "center" }));
+  }, [inicial]);
   const ordem = useMemo(() => emOrdem(fluxo).filter((a) => ehPassoDeTrabalho(a) || a.tipo === "decisao"), [fluxo]);
   const nome = (id: string) => { const a = fluxo.atividades.find((x) => x.id === id); return a ? nomeDe(a) : ""; };
   if (!ordem.length) return <SemFluxo edita={edita} editar={editar} />;
   let n = 0;
   return (
-    <ol>{ordem.map((a) => {
+    <ol ref={lista}>{ordem.map((a) => {
       const raia = fluxo.raias.find((r) => r.id === a.raia_id)?.nome;
       if (a.tipo === "decisao") return (
         <li key={a.id} className="grid grid-cols-[32px_1fr] gap-x-3 py-3 border-b border-border/60 text-[13px]"><span aria-hidden className="text-right text-muted-foreground">?</span>
@@ -156,7 +163,7 @@ function Passos({ fluxo, hub, ver, edita, editar }: { fluxo: Fluxo; hub: Hub; ve
       );
       n++; const sim = aberto === a.id;
       return (
-        <li key={a.id} className="border-b border-border/60">
+        <li key={a.id} data-passo={a.id} className="border-b border-border/60">
           <button onClick={() => setAberto(sim ? null : a.id)} aria-expanded={sim} className="group w-full grid grid-cols-[32px_1fr] sm:grid-cols-[32px_1fr_200px] gap-x-3 py-3 text-left">
             <span className="text-right text-sm tabular-nums text-muted-foreground">{n}</span>
             <span className="text-sm text-foreground group-hover:underline underline-offset-4 decoration-border">{nomeDe(a)}{a.tipo !== "atividade" && <span className="text-xs text-muted-foreground"> ({FORMA[a.tipo].toLowerCase()})</span>}</span>
