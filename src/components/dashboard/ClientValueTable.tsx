@@ -11,7 +11,6 @@ import {
 import { DollarSign, ChevronDown, ChevronRight, User, AlertTriangle, AlertCircle, ArrowUpDown, ArrowUp, ArrowDown, ListChecks, FileText, Calendar, Bell, CheckCircle2, ClipboardList, XCircle, CalendarClock } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { TimeEntry } from "@/hooks/use-hours-data";
 import { cn } from "@/lib/utils";
 import { CreditUsageBar } from "./CreditUsageBar";
 import { Badge } from "@/components/ui/badge";
@@ -27,7 +26,6 @@ interface ClientValueTableProps {
   showValues?: boolean;
   clientVariations?: Record<string, number | null>;
   onAsanaClick?: (clientName: string) => void;
-  timeEntries?: TimeEntry[];
 }
 
 function formatCurrency(value: number, show: boolean = true): string {
@@ -92,7 +90,7 @@ const badgeTooltips: Record<string, string> = {
 };
 
 export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTableProps>(
-  function ClientValueTable({ data, showValues = true, clientVariations = {}, onAsanaClick, timeEntries }, ref) {
+  function ClientValueTable({ data, showValues = true, clientVariations = {}, onAsanaClick }, ref) {
   const [expandedClients, setExpandedClients] = useState<Set<string>>(new Set());
   const [expandedLawyers, setExpandedLawyers] = useState<Set<string>>(new Set());
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
@@ -283,14 +281,6 @@ export const ClientValueTable = forwardRef<ClientValueTableHandle, ClientValueTa
                   title={`Limites próprios: atenção ${client.creditUsage.limiteAtencao}%, risco ${client.creditUsage.limiteRisco}%, estouro ${client.creditUsage.limiteEstouro}%`}
                 >
                   Régua própria
-                </span>
-              )}
-              {client.creditUsage?.alertasAtivos === false && (
-                <span
-                  className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground border border-border"
-                  title="Alertas desligados para este cliente"
-                >
-                  Alertas off
                 </span>
               )}
             </div>

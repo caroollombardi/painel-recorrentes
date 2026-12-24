@@ -1,20 +1,12 @@
 import { useState, useEffect, useCallback, Fragment } from "react";
-import {
-  Plus, Pencil, Save, Building2, Loader2, TrendingUp, History,
-  ChevronDown, ChevronRight, AlertTriangle,
-} from "lucide-react";
+import { Plus, Pencil, Save, Loader2, TrendingUp, History, ChevronDown, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
-} from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
+import { Acao, Titulo } from "@/components/minimal";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -23,7 +15,6 @@ import { saveContractValues, ContractValue } from "@/lib/contract-values";
 // Tabelas novas ainda fora do types.ts gerado. Apagar quando regerar os tipos.
 const db = supabase as any;
 
-const ACCENT = "#FB7435";
 const CONFIG_FILE_NAME = "__contract_values_config__";
 
 const fmtMoeda = (v: number | null | undefined) =>
@@ -338,71 +329,46 @@ export default function ClientesManager() {
   const nomeDe = (id: string | null) => equipe.find(p => p.id === id)?.nome ?? null;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-10">
       {!loading && (orfaos.length > 0 || semContrato.length > 0) && (
-        <Card className="border-warning/40">
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <AlertTriangle className="w-4 h-4 text-warning" />
-              Horas sem contrato
-            </CardTitle>
-            <CardDescription>
-              Esses lançamentos não têm contrato para comparar consumo.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
+        <section>
+          <Titulo>Horas sem contrato</Titulo>
+          <p className="text-[13px] text-muted-foreground mt-1">Esses lançamentos não têm contrato para comparar consumo.</p>
+          <div className="mt-2">
             {orfaos.map(o => (
-              <div key={o.valor} className="flex items-center justify-between rounded-md border border-border px-3 py-2">
+              <div key={o.valor} className="flex items-center justify-between gap-4 border-b border-border/60 py-2 text-[13px]">
                 <div>
                   <span className="font-medium">{o.valor}</span>
-                  <span className="text-muted-foreground text-sm ml-2">
+                  <span className="text-muted-foreground ml-2">
                     {o.lancamentos} lançamento{o.lancamentos !== 1 ? "s" : ""} sem cadastro
                   </span>
                 </div>
                 {podeGerir && (
-                  <Button size="sm" variant="outline" onClick={() => abrirCadastro(o.valor)}>
-                    Cadastrar
-                  </Button>
+                  <button onClick={() => abrirCadastro(o.valor)} className="text-foreground hover:text-primary underline underline-offset-4 decoration-border whitespace-nowrap">Cadastrar</button>
                 )}
               </div>
             ))}
             {semContrato.map(c => (
-              <div key={c.id} className="flex items-center justify-between rounded-md border border-border px-3 py-2">
+              <div key={c.id} className="flex items-center justify-between gap-4 border-b border-border/60 py-2 text-[13px]">
                 <div>
                   <span className="font-medium">{c.nome}</span>
-                  <span className="text-muted-foreground text-sm ml-2">cadastrado, mas sem contrato vigente</span>
+                  <span className="text-muted-foreground ml-2">cadastrado, mas sem contrato vigente</span>
                 </div>
                 {podeGerir && (
-                  <Button size="sm" variant="outline" onClick={() => abrirReajuste(c)}>
-                    Definir contrato
-                  </Button>
+                  <button onClick={() => abrirReajuste(c)} className="text-foreground hover:text-primary underline underline-offset-4 decoration-border whitespace-nowrap">Definir contrato</button>
                 )}
               </div>
             ))}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       )}
 
-      <Card>
-        <CardHeader className="flex flex-row items-start justify-between">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <Building2 className="w-5 h-5" />
-              Clientes recorrentes
-            </CardTitle>
-            <CardDescription>
-              Contratos com histórico. Um reajuste cria uma nova vigência e não altera os meses já fechados.
-            </CardDescription>
-          </div>
-          {podeGerir && (
-            <Button onClick={() => abrirCadastro()} style={{ backgroundColor: ACCENT }} className="shrink-0" disabled={loading}>
-              <Plus className="w-4 h-4 mr-2" />
-              Novo cliente
-            </Button>
-          )}
-        </CardHeader>
-
-        <CardContent>
+      <section>
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
+          <p className="text-[13px] text-muted-foreground">Um reajuste cria uma nova vigência e não muda os meses já fechados.</p>
+          {podeGerir && <Acao icone={Plus} onClick={() => abrirCadastro()} disabled={loading}>Novo cliente</Acao>}
+        </div>
+        <div className="mt-3">
           {loading ? (
             <div className="flex items-center justify-center py-12 gap-2 text-muted-foreground">
               <Loader2 className="w-5 h-5 animate-spin" />
@@ -418,18 +384,18 @@ export default function ClientesManager() {
               )}
             </div>
           ) : (
-            <div className="rounded-lg border border-border overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/50">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-[13px]">
+                <thead className="text-xs text-muted-foreground">
                   <tr>
-                    <th className="w-8 px-2 py-3" />
-                    <th className="text-left px-4 py-3 font-medium">Cliente</th>
-                    <th className="text-right px-4 py-3 font-medium">Valor mensal</th>
-                    <th className="text-right px-4 py-3 font-medium">Crédito</th>
-                    <th className="text-right px-4 py-3 font-medium">Franquia</th>
-                    <th className="text-left px-4 py-3 font-medium">Responsável</th>
-                    <th className="text-left px-4 py-3 font-medium">Desde</th>
-                    <th className="px-4 py-3 w-28" />
+                    <th className="w-6" />
+                    <th className="text-left pr-4 py-2 font-normal whitespace-nowrap">Cliente</th>
+                    <th className="text-right pr-4 py-2 font-normal whitespace-nowrap">Valor mensal</th>
+                    <th className="text-right pr-4 py-2 font-normal whitespace-nowrap">Crédito</th>
+                    <th className="text-right pr-4 py-2 font-normal whitespace-nowrap">Franquia</th>
+                    <th className="text-left pr-4 py-2 font-normal whitespace-nowrap">Responsável</th>
+                    <th className="text-left pr-4 py-2 font-normal whitespace-nowrap">Desde</th>
+                    <th className="pr-4 py-2.5 w-28" />
                   </tr>
                 </thead>
                 <tbody>
@@ -439,8 +405,8 @@ export default function ClientesManager() {
                     const aberto = expandido === c.id;
                     return (
                       <Fragment key={c.id}>
-                        <tr className="border-t border-border hover:bg-muted/30 transition-colors">
-                          <td className="px-2 py-3">
+                        <tr className="border-t border-border/60">
+                          <td className="py-2.5">
                             {hist.length > 1 && (
                               <button
                                 onClick={() => setExpandido(aberto ? null : c.id)}
@@ -451,13 +417,13 @@ export default function ClientesManager() {
                               </button>
                             )}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="pr-4 py-2.5">
                             <span className="font-medium">{c.nome}</span>
-                            {!c.ativo && <Badge variant="secondary" className="ml-2">Inativo</Badge>}
+                            {!c.ativo && <span className="ml-2 text-muted-foreground">inativo</span>}
                             {v && v.tipo_contrato !== "recorrente" && (
-                              <Badge variant="outline" className="ml-2">
+                              <span className="ml-2 text-xs text-muted-foreground">
                                 {TIPOS.find(t => t.valor === v.tipo_contrato)?.rotulo ?? v.tipo_contrato}
-                              </Badge>
+                              </span>
                             )}
                             {c.apelidos?.length > 0 && (
                               <p className="text-xs text-muted-foreground mt-0.5">
@@ -465,17 +431,17 @@ export default function ClientesManager() {
                               </p>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-right font-medium">
-                            {v ? fmtMoeda(Number(v.valor_mensal)) : <span className="text-warning">sem contrato</span>}
+                          <td className="pr-4 py-2.5 text-right font-medium">
+                            {v ? fmtMoeda(Number(v.valor_mensal)) : <span className="text-destructive dark:text-red-400">sem contrato</span>}
                           </td>
-                          <td className="px-4 py-3 text-right text-muted-foreground">
+                          <td className="pr-4 py-2.5 text-right text-muted-foreground">
                             {v ? fmtMoeda(Number(v.valor_credito)) : "—"}
                           </td>
-                          <td className="px-4 py-3 text-right text-muted-foreground">
+                          <td className="pr-4 py-2.5 text-right text-muted-foreground">
                             {v?.franquia_horas != null ? `${v.franquia_horas}h` : "—"}
                           </td>
-                          <td className="px-4 py-3 text-muted-foreground">{nomeDe(c.responsavel_id) ?? "—"}</td>
-                          <td className="px-4 py-3 text-muted-foreground">
+                          <td className="pr-4 py-2.5 text-muted-foreground">{nomeDe(c.responsavel_id) ?? "—"}</td>
+                          <td className="pr-4 py-2.5 text-muted-foreground">
                             {v ? fmtData(v.vigencia_inicio) : "—"}
                             {hist.length > 1 && (
                               <span className="text-xs ml-2">
@@ -484,7 +450,7 @@ export default function ClientesManager() {
                               </span>
                             )}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="pr-4 py-2.5">
                             {podeGerir && (
                               <div className="flex items-center gap-1 justify-end">
                                 <Button variant="ghost" size="icon" onClick={() => abrirReajuste(c)} aria-label={`Registrar reajuste de ${c.nome}`}>
@@ -498,9 +464,9 @@ export default function ClientesManager() {
                           </td>
                         </tr>
                         {aberto && (
-                          <tr className="bg-muted/20 border-t border-border">
+                          <tr>
                             <td />
-                            <td colSpan={7} className="px-4 py-3">
+                            <td colSpan={7} className="pr-4 py-2.5">
                               <p className="text-xs text-muted-foreground mb-2">Histórico de contratos</p>
                               <div className="space-y-1">
                                 {hist.map(k => (
@@ -521,19 +487,19 @@ export default function ClientesManager() {
                   })}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-border bg-muted/50 font-semibold">
+                  <tr className="border-t border-border font-semibold">
                     <td />
-                    <td className="px-4 py-3">Total ({ativos.length} ativos)</td>
-                    <td className="px-4 py-3 text-right" style={{ color: ACCENT }}>{fmtMoeda(mrr)}</td>
-                    <td className="px-4 py-3 text-right" style={{ color: ACCENT }}>{fmtMoeda(credito)}</td>
+                    <td className="pr-4 py-2.5">Total ({ativos.length} ativos)</td>
+                    <td className="pr-4 py-2.5 text-right">{fmtMoeda(mrr)}</td>
+                    <td className="pr-4 py-2.5 text-right">{fmtMoeda(credito)}</td>
                     <td colSpan={4} />
                   </tr>
                 </tfoot>
               </table>
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
       {/* Cadastro / edição */}
       <Dialog open={cadastroAberto} onOpenChange={setCadastroAberto}>
@@ -671,7 +637,7 @@ export default function ClientesManager() {
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setCadastroAberto(false)}>Cancelar</Button>
-            <Button onClick={salvarCadastro} style={{ backgroundColor: ACCENT }} disabled={saving}>
+            <Button onClick={salvarCadastro} disabled={saving}>
               {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
               {saving ? "Salvando..." : "Salvar"}
             </Button>
@@ -754,7 +720,7 @@ export default function ClientesManager() {
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setReajusteAberto(false)}>Cancelar</Button>
-            <Button onClick={salvarReajuste} style={{ backgroundColor: ACCENT }} disabled={saving}>
+            <Button onClick={salvarReajuste} disabled={saving}>
               {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <TrendingUp className="w-4 h-4 mr-2" />}
               {saving ? "Registrando..." : "Registrar contrato"}
             </Button>

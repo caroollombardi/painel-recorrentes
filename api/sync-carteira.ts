@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
+  ultimoAvanco,
   clientePeloNome, ehInterno, linhaDaCarteira, normalizar, resumoDoDia,
   type CarProjeto, type CarTarefa, type LinhaCarteira,
 } from "./_lib/carteira-core.js";
@@ -56,6 +57,8 @@ async function emParalelo<T>(itens: T[], fn: (item: T) => Promise<void>, parar =
 }
 
 const hojeSP = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+
+const COPIA_AVANCOS = "__carteira_avancos__";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const e = process.env;
@@ -131,10 +134,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const fila = [...abertos.values()]
       .filter(({ p }) => (lidoEm.get(p.gid) ?? "") < rodada)
       .sort((a, b) => (lidoEm.get(a.p.gid) ?? "").localeCompare(lidoEm.get(b.p.gid) ?? ""));
+    const avancos: Record<string, string | null> = {};
     const linhas: (LinhaCarteira & { sincronizado_em: string })[] = [];
     const pendentes = await emParalelo(fila, async ({ p, cliente, fora }) => {
-      const tarefas: CarTarefa[] = await paginado(`/projects/${p.gid}/tasks`,
-        { completed_since: "now", opt_fields: "name,completed,due_on,assignee.name" }, PAT!);
+      // Além das pendentes, as concluídas no último ano: a mais recente diz quando o projeto andou
+      const tarefas: (CarTarefa & { completed_at?: string | null })[] = await paginado(`/projects/${p.gid}/tasks`,
+        { completed_since: new Date(inicio - 365 * 864e5).toISOString(), opt_fields: "name,completed,completed_at,due_on,assignee.name" }, PAT!);
+      avancos[p.gid] = ultimoAvanco(tarefas);
       linhas.push({ ...linhaDaCarteira(p, tarefas, cliente, hoje, saiu, fora), sincronizado_em: new Date().toISOString() });
     }, () => Date.now() - inicio > ORCAMENTO_MS);
 
@@ -142,6 +148,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (linhas.length) {
       await supa("carteira_projetos?on_conflict=projeto_gid", {
         method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(linhas),
+      });
+    }
+    // Data do último avanço por projeto, numa cópia à parte da tabela
+    if (linhas.length) {
+      const [copia] = await (await supa(`dashboard_data?select=id,data&file_name=eq.${COPIA_AVANCOS}&limit=1`)).json() as { id: string; data: Record<string, string | null> }[];
+      const juntos = Object.fromEntries(Object.entries({ ...copia?.data, ...avancos }).filter(([g]) => abertos.has(g)));
+      await supa(copia ? `dashboard_data?id=eq.${copia.id}` : "dashboard_data", {
+        method: copia ? "PATCH" : "POST", headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ file_name: COPIA_AVANCOS, data: juntos, updated_at: new Date().toISOString() }),
       });
     }
     const sairam = gravados.map((g) => g.projeto_gid).filter((g) => !abertos.has(g));

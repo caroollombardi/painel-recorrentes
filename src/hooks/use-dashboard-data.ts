@@ -3,11 +3,15 @@ import { supabase } from "@/integrations/supabase/client";
 import { DashboardData, ClientData } from "@/lib/data-parser";
 import { dashboardDataSchema } from "@/lib/schemas";
 import { toast } from "@/hooks/use-toast";
+import { aoAtualizar, estadoAtualizacao } from "@/lib/atualizar-tudo";
 import { getClientContract, calculateCreditUsage, definirContratos, CONTRATOS_FILE_NAME, type ContractValue } from "@/lib/contract-values";
 import { analyzeConsumption, mesDosDados } from "@/lib/month-progress";
 import {
   carregarLimites, limitesDoCliente, classificarConsumo, TabelaLimites,
 } from "@/lib/alert-thresholds";
+
+/** Cópia que o servidor grava com o mês calculado. */
+const DADOS_FILE_NAME = "asana-sync";
 
 function recalculateCreditUsage(
   data: DashboardData,
@@ -45,7 +49,6 @@ function recalculateCreditUsage(
         limiteRisco: limites.risco,
         limiteEstouro: limites.estouro,
         limiteProprio: limites.proprio,
-        alertasAtivos: limites.alertasAtivos,
       },
     };
   });
@@ -61,8 +64,6 @@ export function useDashboardData(habilitado = true) {
   const [dashboardData, setDashboardData] = useState<DashboardData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-  // Flag to suppress Realtime toast when the current tab is the one importing
-  const ownUpdateRef = useRef(false);
   // Limites de alerta configurados. Ficam em ref para o loadData não
   // precisar ser recriado quando eles chegam.
   const limitesRef = useRef<TabelaLimites | null>(null);
@@ -87,7 +88,7 @@ export function useDashboardData(habilitado = true) {
         supabase
           .from("dashboard_data")
           .select("data, updated_at")
-          .not("file_name", "in", '("__contract_values_config__","__prospeccao_snapshot__")')
+          .eq("file_name", DADOS_FILE_NAME)
           .order("updated_at", { ascending: false })
           .limit(1)
           .maybeSingle(),
@@ -110,14 +111,14 @@ export function useDashboardData(habilitado = true) {
           const recalculated = recalculateCreditUsage({ ...lido, mes: mes.chave, monthProgress: mes.progresso }, limitesRef.current);
           setDashboardData(recalculated);
           if (avisar) {
-            toast({ title: "Painel atualizado", description: "Novos dados foram importados." });
+            toast({ title: "Painel atualizado", description: "Os clientes recorrentes têm dados novos." });
           }
         } else {
           console.error("Dashboard data validation failed:", result.error.issues);
           if (!fromRealtime) {
             toast({
               title: "Erro nos dados",
-              description: "Dados do banco em formato inesperado. Reimporte a planilha.",
+              description: "Dados do banco em formato inesperado. Clique em Atualizar na tela inicial.",
               variant: "destructive",
             });
             setDashboardData(null);
@@ -175,75 +176,19 @@ export function useDashboardData(habilitado = true) {
     const channel = supabase
       .channel("dashboard_data_changes")
       .on("postgres_changes", { event: "*", schema: "public", table: "dashboard_data" }, (payload) => {
-        if (ownUpdateRef.current) return;
-        // A cópia do Funil de Prospecção mora na mesma tabela, mas não é dado de recorrentes
+        // A tabela também guarda as cópias de outras telas, que não interessam aqui
         const fileName = (payload.new as { file_name?: string } | null)?.file_name;
-        if (fileName === "__prospeccao_snapshot__") return;
-        // Mudança só nos contratos atualiza a tela sem anunciar importação
-        loadData(true, fileName !== CONTRATOS_FILE_NAME);
+        // Mudança só nos contratos atualiza a tela sem anunciar
+        if (fileName === CONTRATOS_FILE_NAME) loadData(true, false);
+        else if (fileName === DADOS_FILE_NAME) loadData(true, !estadoAtualizacao().rodando);
       })
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
   }, [habilitado, loadData]);
 
-  const updateData = useCallback(async (data: DashboardData, fileName?: string) => {
-    ownUpdateRef.current = true;
-    data = { ...data, mes: mesDosDados(undefined, null).chave };
-    setDashboardData(recalculateCreditUsage(data, limitesRef.current));
+  // Depois que o servidor atualiza, relê o que ele gravou.
+  useEffect(() => aoAtualizar(() => loadData(true, false)), [loadData]);
 
-    try {
-      const { data: session } = await supabase.auth.getSession();
-      const userId = session?.session?.user?.id;
-
-      const { data: existing } = await supabase
-        .from("dashboard_data")
-        .select("id")
-        .not("file_name", "in", '("__contract_values_config__","__prospeccao_snapshot__")')
-        .order("updated_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      const jsonData = JSON.parse(JSON.stringify(data));
-
-      if (existing) {
-        const { error } = await supabase
-          .from("dashboard_data")
-          .update({ data: jsonData, file_name: fileName || "planilha", uploaded_by: userId || null, updated_at: new Date().toISOString() })
-          .eq("id", existing.id);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase
-          .from("dashboard_data")
-          .insert([{ data: jsonData, file_name: fileName || "planilha", uploaded_by: userId || null }]);
-        if (error) throw error;
-      }
-
-      setLastUpdated(new Date());
-
-      // Monthly snapshot
-      const now = new Date();
-      const month = now.getMonth() + 1;
-      const year = now.getFullYear();
-      const clientSnapshotData = data.clients
-        .filter(c => c.valorMensal > 0)
-        .map(c => ({ project: c.project, horasMensal: c.horasMensal, valorMensal: c.valorMensal }));
-
-      await supabase
-        .from("monthly_snapshots")
-        .upsert({ month, year, total_horas: data.totalHoras, total_valor: data.totalValor, client_data: clientSnapshotData as any }, { onConflict: "month,year" });
-
-    } catch (err) {
-      console.error("Error saving dashboard data:", err);
-      toast({ title: "Os dados não foram salvos", description: "A tela mostra a planilha, mas ela não foi gravada. Tente de novo.", variant: "destructive" });
-    } finally {
-      // Release the flag after enough time for the Realtime event to arrive
-      setTimeout(() => { ownUpdateRef.current = false; }, 5000);
-    }
-  }, []);
-
-  // Depois que o servidor atualiza, relê o que ele gravou
-  const recarregar = useCallback(() => loadData(true, false), [loadData]);
-
-  return { dashboardData, isLoading, updateData, lastUpdated, recarregar };
+  return { dashboardData, isLoading, lastUpdated };
 }

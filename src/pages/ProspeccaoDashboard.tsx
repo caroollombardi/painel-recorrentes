@@ -1,40 +1,22 @@
 import { useMemo, useState } from "react";
-import { RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
-import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, LabelList, Legend,
-} from "recharts";
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { AppShell } from "@/components/layout/AppShell";
+import { Aviso, BarrasLista, CEL, Como, dataHora, DICA, EIXO, Escolha, Externo, LINHA, Numero, Pagina, Tabela, Titulo, VERMELHO } from "@/components/minimal";
+import { cn } from "@/lib/utils";
 import { useProspeccaoData, type Etapa, type ProspeccaoItem } from "@/hooks/use-prospeccao-data";
 import { PlacarReunioes, SEMPRE_NO_PLACAR, formatarReuniao } from "@/components/prospeccao/PlacarReunioes";
 import { ListaOportunidades } from "@/components/prospeccao/ListaOportunidades";
 import { PendenciasCadastro } from "@/components/prospeccao/PendenciasCadastro";
-import { InfoDica } from "@/components/prospeccao/InfoDica";
 import { calcularIndicadores, TEMPOS_DESDE, type TempoEtapa } from "@/lib/indicadores-prospeccao";
 import {
   calcularFluxo, calcularConversao, marcarParados, FATOR_PARADO, MINIMO_DIAS_PARADO, type Taxa,
 } from "@/lib/saude-pipeline";
-import { useAuth } from "@/contexts/AuthContext";
-import { useToast } from "@/hooks/use-toast";
-
-const LARANJA = "#FB7435";
 
 const DESFECHO_LABEL: Record<string, string> = {
   ganho: "Ganho",
   perdido: "Perdido",
   generico: "Motivo genérico",
   vazio: "Sem classificação",
-};
-
-const DESFECHO_COLOR: Record<string, string> = {
-  ganho: "hsl(var(--success))",
-  perdido: "hsl(var(--destructive))",
-  generico: "hsl(var(--warning))",
-  vazio: "hsl(var(--muted-foreground))",
 };
 
 // "Em espera" fica numa barra própria: lead em espera não aparece com etapa do funil.
@@ -45,18 +27,6 @@ const ETAPAS_EM_ANDAMENTO: Etapa[] = ["Lead recebido", "Reunião", "Proposta env
 
 // Projetos em modelo antigo ("Sem estrutura de funil") não entram no gráfico: ficam nas pendências de cadastro.
 const ETAPA_ORDER: BarraFunil[] = ["Lead recebido", "Reunião", "Proposta enviada", "Negociação", "Em espera", "Ganho", "Perdido", "Encerrado sem resultado"];
-
-const ETAPA_COLOR: Record<BarraFunil, string> = {
-  "Lead recebido": "hsl(var(--muted-foreground))",
-  "Reunião": "#378ADD",
-  "Proposta enviada": "#7F77DD",
-  "Negociação": "hsl(var(--warning))",
-  "Em espera": "#9AB8D6",
-  "Ganho": "hsl(var(--success))",
-  "Perdido": "hsl(var(--destructive))",
-  "Encerrado sem resultado": "hsl(var(--muted-foreground) / 0.5)",
-  "Sem estrutura de funil": "hsl(var(--border))",
-};
 
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const rotuloMes = (mes: string) => `${MESES[Number(mes.slice(5, 7)) - 1]}/${mes.slice(2, 4)}`;
@@ -82,27 +52,12 @@ function formatarDias(t: TempoEtapa) {
 }
 
 export default function ProspeccaoDashboard() {
-  const { data, updatedAt, isLoading, isSyncing, error, sincronizar } = useProspeccaoData();
-  const { isAdmin } = useAuth();
-  const { toast } = useToast();
+  const { data, updatedAt, isLoading, error } = useProspeccaoData();
 
   const [responsavel, setResponsavel] = useState<string>("todos");
   const [painel, setPainel] = useState<Painel | null>(null);
   const [etapaSel, setEtapaSel] = useState<BarraFunil | null>(null);
   const [desfechoSel, setDesfechoSel] = useState<string | null>(null);
-
-  const handleSync = async () => {
-    try {
-      await sincronizar();
-      toast({ title: "Funil atualizado do Asana", description: "Os dados novos já estão visíveis para todos." });
-    } catch (err) {
-      toast({
-        title: "Erro ao atualizar do Asana",
-        description: err instanceof Error ? err.message : "Falha ao buscar dados.",
-        variant: "destructive",
-      });
-    }
-  };
 
   const temOutros = useMemo(
     () => !!data?.items.some((i) => !i.owner || !SEMPRE_NO_PLACAR.includes(i.owner)),
@@ -164,430 +119,144 @@ export default function ProspeccaoDashboard() {
   const esperaAntigos = ind.emEspera.filter((l) => l.dias > 30).length;
   const alternarPainel = (p: Painel) => setPainel((atual) => (atual === p ? null : p));
 
-  const opcoesResponsavel = [
-    { valor: "todos", rotulo: "Todos" },
-    ...SEMPRE_NO_PLACAR.map((n) => ({ valor: n, rotulo: primeiroNome(n) })),
-    ...(temOutros ? [{ valor: "outros", rotulo: "Outros" }] : []),
-  ];
+  const taxa = (t: Taxa) => ({ valor: t.pct === null ? "-" : `${t.pct}%`, apoio: t.base > 0 ? `${t.avancaram} de ${t.base}` : "sem casos" });
+  const tempo = (t: TempoEtapa) => ({ valor: formatarDias(t), apoio: t.base ? `${t.base} ${t.base === 1 ? "lead" : "leads"}` : "sem casos" });
+  const leads = (lista: typeof ativosOrdenados, vazio: string, comEtapa: boolean) => !lista.length ? <Nada>{vazio}</Nada> : (
+    <Tabela rolar colunas={comEtapa ? ["Projeto", "Etapa", ">Dias na etapa"] : ["Projeto", ">Dias em espera"]}>
+      {lista.map((l) => (
+        <tr key={l.gid} className={LINHA}>
+          <td className={CEL}><Externo href={`https://app.asana.com/0/${l.gid}`}>{l.nome}</Externo><span className="block text-xs text-muted-foreground">{primeiroNome(l.owner)}</span></td>
+          {comEtapa && <td className={cn(CEL, "text-muted-foreground")}>{l.etapa}</td>}
+          <td className={cn(CEL, "text-right tabular-nums", comEtapa && parados.has(l.gid) ? VERMELHO : "text-muted-foreground")}>{l.dias}</td>
+        </tr>
+      ))}
+    </Tabela>
+  );
 
   return (
     <AppShell>
-      <div className="space-y-5">
-        {/* Cabeçalho */}
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-display font-semibold text-foreground">Funil de prospecção</h1>
-            {data && (
-              <p className="text-xs text-muted-foreground mt-1">
-                {updatedAt
-                  ? `Atualizado em ${updatedAt.toLocaleDateString("pt-BR")} às ${updatedAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
-                  : "Atualização pendente"}
-                {" · "}Fonte: Asana
-              </p>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {data && (
-              <div className="flex rounded-lg border border-border bg-card p-0.5" role="group" aria-label="Filtrar por responsável">
-                {opcoesResponsavel.map((o) => (
-                  <button
-                    key={o.valor}
-                    type="button"
-                    onClick={() => { setResponsavel(o.valor); setEtapaSel(null); setDesfechoSel(null); }}
-                    aria-pressed={responsavel === o.valor}
-                    className={`px-3 py-1 rounded-md text-sm transition-colors ${
-                      responsavel === o.valor ? "bg-muted text-foreground font-medium" : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {o.rotulo}
-                  </button>
-                ))}
-              </div>
-            )}
-            {isAdmin && (
-              <Button onClick={handleSync} disabled={isSyncing} variant="outline" size="sm" className="gap-2 h-8">
-                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} />
-                {isSyncing ? "Buscando no Asana..." : "Atualizar do Asana"}
-              </Button>
-            )}
-          </div>
-        </header>
-
-        {isLoading ? (
-          <div className="flex items-center justify-center py-20">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-            <p className="text-xs text-muted-foreground ml-3">Lendo os projetos no Asana, pode levar alguns segundos...</p>
-          </div>
-        ) : error ? (
-          <div className="p-4 bg-destructive/10 border border-destructive/30 rounded-lg">
-            <p className="text-sm text-destructive">Erro: {error}</p>
-          </div>
-        ) : !data ? null : (
+      <Pagina titulo="Funil de prospecção" apoio={data && updatedAt && `Asana, ${dataHora(updatedAt)}`}
+        acoes={data && temOutros && (
+          <Escolha rotulo="Responsável" valor={responsavel === "todos" ? "" : responsavel}
+            onChange={(v) => { setResponsavel(v || "todos"); setEtapaSel(null); setDesfechoSel(null); }}
+            opcoes={[...SEMPRE_NO_PLACAR.map((n) => [n, primeiroNome(n)] as [string, string]), ["outros", "Outros"]]} />
+        )}>
+        {isLoading ? <p className="text-sm text-muted-foreground py-16 text-center">Carregando…</p>
+          : error && !data ? <Aviso>{error}</Aviso>
+          : !data ? null : (
           <>
-            {/* 1. Números principais: cada um abre o detalhe */}
-            <section className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-border">
-                <Kpi
-                  rotulo="Pipeline ativo"
-                  valor={String(ind.emDia.length)}
-                  dica={
-                    parados.size > 0
-                      ? `${parados.size} parado${parados.size > 1 ? "s" : ""} além do normal`
-                      : aguardandoDecisao > 0 ? `${aguardandoDecisao} aguardando decisão do cliente` : "Leads em andamento"
-                  }
-                  alerta={parados.size > 0}
-                  ativo={painel === "ativos"}
-                  onClick={() => alternarPainel("ativos")}
-                />
-                <Kpi
-                  rotulo="Em espera"
-                  valor={String(ind.emEspera.length)}
-                  dica={esperaAntigos > 0 ? `${esperaAntigos} parados há mais de 30 dias` : "Pausados no Asana"}
-                  ativo={painel === "espera"}
-                  onClick={() => alternarPainel("espera")}
-                />
-                <Kpi
-                  rotulo="Índice de fechamento"
-                  valor={ind.indiceFechamento === null ? "—" : `${ind.indiceFechamento}%`}
-                  dica={`${ind.ganhos} ganhos em ${ind.ganhos + ind.perdidos} decididos`}
-                  ativo={painel === "encerramentos"}
-                  onClick={() => alternarPainel("encerramentos")}
-                />
-                <Kpi
-                  rotulo="Próximas reuniões"
-                  valor={String(proximas.length)}
-                  dica={proximas[0] ? `Próxima: ${formatarReuniao(proximas[0].reuniaoData)}` : "Nenhuma agendada"}
-                  ativo={painel === "reunioes"}
-                  onClick={() => alternarPainel("reunioes")}
-                />
+            <section>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-6">
+                <Numero rotulo="Em andamento" valor={ind.emDia.length} ativo={painel === "ativos"} onClick={() => alternarPainel("ativos")} ajuda="Clique para ver os leads"
+                  apoio={parados.size ? `${parados.size} ${parados.size > 1 ? "parados" : "parado"} além do normal` : aguardandoDecisao ? `${aguardandoDecisao} aguardando decisão` : undefined} />
+                <Numero rotulo="Em espera" valor={ind.emEspera.length} ativo={painel === "espera"} onClick={() => alternarPainel("espera")} ajuda="Clique para ver os leads"
+                  apoio={esperaAntigos ? `${esperaAntigos} há mais de 30 dias` : undefined} />
+                <Numero rotulo="Fechamento" valor={ind.indiceFechamento === null ? "-" : `${ind.indiceFechamento}%`} ativo={painel === "encerramentos"} onClick={() => alternarPainel("encerramentos")}
+                  ajuda="Clique para ver como terminaram" apoio={`${ind.ganhos} ganhos em ${ind.ganhos + ind.perdidos}`} />
+                <Numero rotulo="Próximas reuniões" valor={proximas.length} ativo={painel === "reunioes"} onClick={() => alternarPainel("reunioes")} ajuda="Clique para ver as reuniões"
+                  apoio={proximas[0] ? `a primeira em ${formatarReuniao(proximas[0].reuniaoData)}` : undefined} />
               </div>
-
               {painel && (
-                <div className="border-t border-border px-5 py-4">
-                  {painel === "ativos" && parados.size > 0 && (
-                    <p className="text-xs text-muted-foreground mb-2 flex items-center gap-1.5">
-                      Em vermelho, os parados além do normal, que pedem follow-up primeiro.
-                      <InfoDica texto={`Parado além do normal: está na etapa há mais de ${String(FATOR_PARADO).replace(".", ",")}× o tempo típico dos leads ativos na mesma etapa, e há pelo menos ${MINIMO_DIAS_PARADO} dias. Etapas com menos de 3 leads usam o tempo típico do pipe inteiro.`} />
-                    </p>
-                  )}
-                  {painel === "ativos" && (
-                    <TabelaRolavel vazio="Nenhum lead em andamento." linhas={ind.emDia.length}>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Projeto</TableHead>
-                          <TableHead>Etapa</TableHead>
-                          <TableHead className="text-right">Dias na etapa</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {ativosOrdenados.map((l) => (
-                          <TableRow key={l.gid}>
-                            <TableCell>
-                              <LinkProjeto gid={l.gid} nome={l.nome} />
-                              {responsavel === "todos" && <span className="block text-xs text-muted-foreground">{primeiroNome(l.owner)}</span>}
-                            </TableCell>
-                            <TableCell className="text-sm text-muted-foreground">{l.etapa}</TableCell>
-                            <TableCell className="text-right">
-                              <Badge
-                                variant="outline"
-                                className={parados.has(l.gid) ? "bg-destructive/10 text-destructive border-destructive/20" : "text-muted-foreground"}
-                              >
-                                {l.dias}
-                              </Badge>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </TabelaRolavel>
-                  )}
-
-                  {painel === "espera" && (
-                    <TabelaRolavel vazio="Nenhum lead em espera." linhas={ind.emEspera.length}>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Projeto</TableHead>
-                          <TableHead className="text-right">Dias em espera</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {ind.emEspera.map((l) => (
-                          <TableRow key={l.gid}>
-                            <TableCell>
-                              <LinkProjeto gid={l.gid} nome={l.nome} />
-                              {responsavel === "todos" && <span className="block text-xs text-muted-foreground">{primeiroNome(l.owner)}</span>}
-                            </TableCell>
-                            <TableCell className="text-right text-muted-foreground">{l.dias}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </TabelaRolavel>
-                  )}
-
+                <div className="mt-6">
+                  {painel === "ativos" && leads(ativosOrdenados, "Nenhum lead em andamento.", true)}
+                  {painel === "espera" && leads(ind.emEspera as typeof ativosOrdenados, "Nenhum lead em espera.", false)}
                   {painel === "encerramentos" && (
-                    <div>
-                      <p className="text-xs text-muted-foreground mb-2 flex items-center gap-1.5">
-                        Como terminaram os projetos encerrados. Clique numa barra para ver os projetos.
-                        {ind.concluidosSemResultado > 0 && (
-                          <InfoDica texto={`${ind.concluidosSemResultado} encerrados sem ganho ou perda registrado ficam fora do índice de fechamento.`} />
-                        )}
-                      </p>
-                      <BarrasClicaveis
-                        dados={desfechoChartData.map((d) => ({ chave: d.key, rotulo: d.label, valor: d.value, texto: `${d.value} · ${d.pct}%`, cor: DESFECHO_COLOR[d.key] }))}
-                        selecionada={desfechoSel}
-                        onSelecionar={setDesfechoSel}
-                      />
-                      {desfechoSel && (
-                        <ListaOportunidades
-                          titulo={DESFECHO_LABEL[desfechoSel]}
-                          cor={DESFECHO_COLOR[desfechoSel]}
-                          itens={itensDoDesfecho}
-                          mostrarMotivo
-                          onFechar={() => setDesfechoSel(null)}
-                        />
-                      )}
-                    </div>
+                    <>
+                      <div className="max-w-xl">
+                        <BarrasLista itens={desfechoChartData.map((d) => ({ id: d.key, rotulo: d.label, valor: d.value, texto: `${d.value} (${d.pct}%)` }))}
+                          ativo={desfechoSel} onClick={(k) => setDesfechoSel(desfechoSel === k ? null : k)} />
+                      </div>
+                      {desfechoSel && <ListaOportunidades titulo={DESFECHO_LABEL[desfechoSel]} itens={itensDoDesfecho} mostrarMotivo onFechar={() => setDesfechoSel(null)} />}
+                    </>
                   )}
-
-                  {painel === "reunioes" && (
-                    <TabelaRolavel vazio="Nenhuma reunião com data de hoje em diante." linhas={proximas.length}>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Reunião</TableHead>
-                          <TableHead>Projeto</TableHead>
-                          <TableHead className="text-right">Agendou</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {proximas.map((r) => (
-                          <TableRow key={r.taskGid}>
-                            <TableCell className="whitespace-nowrap font-medium text-foreground">{formatarReuniao(r.reuniaoData)}</TableCell>
-                            <TableCell>
-                              <a href={`https://app.asana.com/0/${r.projetoGid}/${r.taskGid}`} target="_blank" rel="noopener noreferrer" className="hover:underline text-foreground">
-                                {r.projeto}
-                              </a>
-                            </TableCell>
-                            <TableCell className="text-right text-muted-foreground">{primeiroNome(r.agendadaPor)}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </TabelaRolavel>
-                  )}
+                  {painel === "reunioes" && (!proximas.length ? <Nada>Nenhuma reunião com data de hoje em diante.</Nada> : (
+                    <Tabela rolar colunas={["Reunião", "Projeto", ">Agendou"]}>
+                      {proximas.map((r) => (
+                        <tr key={r.taskGid} className={LINHA}>
+                          <td className={cn(CEL, "whitespace-nowrap tabular-nums")}>{formatarReuniao(r.reuniaoData)}</td>
+                          <td className={CEL}><Externo href={`https://app.asana.com/0/${r.projetoGid}/${r.taskGid}`}>{r.projeto}</Externo></td>
+                          <td className={cn(CEL, "text-right text-muted-foreground")}>{primeiroNome(r.agendadaPor)}</td>
+                        </tr>
+                      ))}
+                    </Tabela>
+                  ))}
                 </div>
               )}
             </section>
 
-            {/* 2. Velocidade e conversão */}
-            <section className="bg-card rounded-xl border border-border shadow-sm px-5 py-4">
-              <h3 className="text-sm font-display font-semibold text-foreground flex items-center gap-1.5 mb-3">
-                Tempo entre etapas
-                <InfoDica texto={`Mediana dos leads criados desde ${desdeBR}. Projetos anteriores tiveram tarefas marcadas em lote e distorceriam o tempo real.`} />
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <Tempo rotulo="Do lead à proposta" t={ind.ateProposta} />
-                <Tempo rotulo="Da proposta ao fechamento" t={ind.ateGanho} />
-                <Tempo rotulo="Da proposta à perda" t={ind.atePerda} />
-              </div>
-
-              <div className="mt-5 pt-4 border-t border-border">
-                <h3 className="text-sm font-display font-semibold text-foreground flex items-center gap-1.5 mb-2">
-                  Conversão por etapa
-                  <InfoDica texto="De cada 100 leads que passaram pela etapa, quantos avançaram. Conta quem avançou e quem foi encerrado ali; quem ainda está na etapa fica fora. Só entram projetos com a estrutura de funil no Asana." />
-                </h3>
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="text-right">Lead → Reunião</TableHead>
-                        <TableHead className="text-right">Reunião → Proposta</TableHead>
-                        <TableHead className="text-right">Proposta → Ganho</TableHead>
-                        <TableHead className="text-right">Do lead ao contrato</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      <TableRow>
-                        <CelulaTaxa t={conversao.leadReuniao} />
-                        <CelulaTaxa t={conversao.reuniaoProposta} />
-                        <CelulaTaxa t={conversao.propostaGanho} />
-                        <CelulaTaxa t={conversao.geral} destaque />
-                      </TableRow>
-                    </TableBody>
-                  </Table>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-16 gap-y-10 items-start">
+              <section className="min-w-0">
+                <Titulo>Onde estão</Titulo>
+                <div className="mt-3">
+                  <BarrasLista itens={funilChartData.map((d) => ({ id: d.etapa, rotulo: d.etapa, valor: d.value }))}
+                    ativo={etapaSel} onClick={(k) => setEtapaSel(etapaSel === k ? null : (k as BarraFunil))} />
                 </div>
-              </div>
-            </section>
-
-            {/* 3. Funil e entrada de leads */}
-            <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
-              <section className="lg:col-span-3 bg-card rounded-xl border border-border shadow-sm p-5">
-                <h3 className="text-sm font-display font-semibold text-foreground mb-1">Etapa atual do pipeline</h3>
-                <p className="text-xs text-muted-foreground mb-3">Clique numa barra para ver os projetos.</p>
-                <BarrasClicaveis
-                  dados={funilChartData.map((d) => ({ chave: d.etapa, rotulo: d.etapa, valor: d.value, texto: String(d.value), cor: ETAPA_COLOR[d.etapa] }))}
-                  selecionada={etapaSel}
-                  onSelecionar={(k) => setEtapaSel(k as BarraFunil | null)}
-                />
               </section>
-
-              <section className="lg:col-span-2 bg-card rounded-xl border border-border shadow-sm p-5">
-                <h3 className="text-sm font-display font-semibold text-foreground flex items-center gap-1.5 mb-3">
-                  Entrada e saída do pipe
-                  <InfoDica texto="Entrada: lead criado no Asana. Saída: lead ganho, perdido ou concluído, na data da decisão (ou da última atualização de status, quando a decisão não foi registrada). Para o pipe não encolher, precisa entrar ao menos o que sai." />
-                </h3>
-                <div className="grid grid-cols-2 gap-3 mb-1">
-                  <div>
-                    <p className="text-xs text-muted-foreground">Entraram · 30 dias</p>
-                    <p className="text-2xl font-display font-semibold text-foreground tabular-nums">{fluxo.entradas30}</p>
-                    <p className={`text-xs ${fluxo.entradas30 < fluxo.mediaEntradasAnterior * 0.8 ? "text-destructive" : "text-muted-foreground"}`}>
-                      Média anterior: {Math.round(fluxo.mediaEntradasAnterior)}/mês
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Saíram · 30 dias</p>
-                    <p className="text-2xl font-display font-semibold text-foreground tabular-nums">{fluxo.saidas30}</p>
-                    <p className={`text-xs ${fluxo.saidas30 > fluxo.entradas30 ? "text-destructive" : "text-muted-foreground"}`}>
-                      {fluxo.saidas30 > fluxo.entradas30
-                        ? "Pipe encolhendo"
-                        : fluxo.entradas30 === fluxo.saidas30 ? "Pipe estável" : "Pipe crescendo"}
-                    </p>
-                  </div>
-                </div>
-                <div className="h-[170px]">
+              <section className="min-w-0">
+                <Titulo>Entrada e saída</Titulo>
+                <p className="text-[13px] text-muted-foreground mt-2">
+                  Em 30 dias, {fluxo.entradas30} {fluxo.entradas30 === 1 ? "entrou" : "entraram"} e {fluxo.saidas30} {fluxo.saidas30 === 1 ? "saiu" : "saíram"}. A média anterior de entrada era {Math.round(fluxo.mediaEntradasAnterior)} por mês.
+                </p>
+                <div className="h-[160px] mt-3">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={fluxo.porMes.map((d) => ({ ...d, rotulo: rotuloMes(d.mes) }))} margin={{ top: 8, left: 0, right: 0 }} barGap={2}>
-                      <XAxis dataKey="rotulo" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
+                      <XAxis dataKey="rotulo" {...EIXO} />
                       <YAxis allowDecimals={false} hide />
-                      <Tooltip cursor={{ fill: "hsl(var(--muted))" }} />
-                      <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 11 }} />
-                      <Bar dataKey="entradas" name="Entraram" fill="#7F77DD" radius={[3, 3, 0, 0]} maxBarSize={14} />
-                      <Bar dataKey="saidas" name="Saíram" fill="hsl(var(--muted-foreground) / 0.45)" radius={[3, 3, 0, 0]} maxBarSize={14} />
+                      <Tooltip cursor={{ fill: "hsl(var(--muted))" }} contentStyle={DICA} />
+                      <Bar dataKey="entradas" name="Entraram" fill="hsl(var(--foreground) / 0.75)" maxBarSize={12} isAnimationActive={false} />
+                      <Bar dataKey="saidas" name="Saíram" fill="hsl(var(--foreground) / 0.2)" maxBarSize={12} isAnimationActive={false} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
+                <p className="flex gap-5 text-xs text-muted-foreground mt-1" aria-hidden>
+                  <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 bg-foreground/75" />Entraram</span>
+                  <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 bg-foreground/20" />Saíram</span>
+                </p>
               </section>
             </div>
 
             {etapaSel && (
-              <section className="bg-card rounded-xl border border-border shadow-sm px-5 pb-4">
-                <ListaOportunidades
-                  titulo={etapaSel}
-                  cor={ETAPA_COLOR[etapaSel]}
-                  itens={itensDaEtapa}
-                  mostrarMotivo={etapaSel === "Ganho" || etapaSel === "Perdido" || etapaSel === "Encerrado sem resultado"}
-                  onFechar={() => setEtapaSel(null)}
-                />
-              </section>
+              <ListaOportunidades titulo={etapaSel} itens={itensDaEtapa} onFechar={() => setEtapaSel(null)}
+                mostrarMotivo={etapaSel === "Ganho" || etapaSel === "Perdido" || etapaSel === "Encerrado sem resultado"} />
             )}
 
-            {/* 4. Reuniões agendadas */}
-            {data.placar && <PlacarReunioes placar={data.placar} />}
+            <div className="grid grid-cols-1 lg:grid-cols-[4fr_3fr] gap-x-16 gap-y-10">
+              <section>
+                <Titulo>Conversão por etapa</Titulo>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-6 mt-4">
+                  <Numero rotulo="Lead a reunião" {...taxa(conversao.leadReuniao)} />
+                  <Numero rotulo="Reunião a proposta" {...taxa(conversao.reuniaoProposta)} />
+                  <Numero rotulo="Proposta a ganho" {...taxa(conversao.propostaGanho)} />
+                  <Numero rotulo="Lead a contrato" {...taxa(conversao.geral)} />
+                </div>
+              </section>
+              <section>
+                <Titulo>Tempo entre etapas</Titulo>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-6 mt-4">
+                  <Numero rotulo="Lead à proposta" {...tempo(ind.ateProposta)} />
+                  <Numero rotulo="Proposta ao ganho" {...tempo(ind.ateGanho)} />
+                  <Numero rotulo="Proposta à perda" {...tempo(ind.atePerda)} />
+                </div>
+              </section>
+            </div>
 
-            {/* 5. Ajustes de cadastro, recolhido */}
+            {data.placar && <PlacarReunioes placar={data.placar} />}
             <PendenciasCadastro items={items} placar={data.placar} />
+
+            <Como>
+              <li>Parado além do normal (em vermelho na lista): está na etapa há mais de {String(FATOR_PARADO).replace(".", ",")} vezes o tempo típico dela, e há pelo menos {MINIMO_DIAS_PARADO} dias.</li>
+              <li>Fechamento: ganhos sobre ganhos e perdidos. {ind.concluidosSemResultado} encerrados sem resultado registrado ficam fora.</li>
+              <li>Conversão: dos leads que saíram da etapa, quantos avançaram. Quem ainda está nela não entra.</li>
+              <li>Tempo entre etapas: mediana dos leads criados desde {desdeBR}.</li>
+              <li>Saída: ganho, perdido ou concluído, na data da decisão.</li>
+            </Como>
           </>
         )}
-      </div>
-
+      </Pagina>
     </AppShell>
   );
 }
 
-function Kpi({
-  rotulo, valor, dica, ativo, onClick, alerta = false,
-}: { rotulo: string; valor: string; dica: string; ativo: boolean; onClick: () => void; alerta?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-expanded={ativo}
-      className={`relative text-left px-5 py-4 bg-card transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${ativo ? "!bg-muted/40" : ""}`}
-    >
-      {ativo && <span className="absolute left-0 right-0 bottom-0 h-0.5" style={{ background: LARANJA }} />}
-      <p className="text-xs text-muted-foreground">{rotulo}</p>
-      <p className="text-3xl font-display font-semibold text-foreground mt-1 tabular-nums">{valor}</p>
-      <p className={`text-xs mt-1 ${alerta ? "text-destructive" : "text-muted-foreground"}`}>{dica}</p>
-    </button>
-  );
-}
-
-function CelulaTaxa({ t, destaque = false }: { t: Taxa; destaque?: boolean }) {
-  return (
-    <TableCell className="text-right whitespace-nowrap">
-      <span className={`tabular-nums ${destaque ? "font-semibold text-foreground" : "text-foreground"}`}>
-        {t.pct === null ? "—" : `${t.pct}%`}
-      </span>
-      <span className="block text-[11px] text-muted-foreground/70">{t.base > 0 ? `${t.avancaram} de ${t.base}` : "sem casos"}</span>
-    </TableCell>
-  );
-}
-
-function Tempo({ rotulo, t }: { rotulo: string; t: TempoEtapa }) {
-  return (
-    <div>
-      <p className="text-xs text-muted-foreground">{rotulo}</p>
-      <p className="text-lg font-display font-semibold text-foreground mt-0.5">{formatarDias(t)}</p>
-      <p className="text-xs text-muted-foreground/70">{t.base === 0 ? "Sem casos ainda" : `${t.base} ${t.base === 1 ? "lead" : "leads"}`}</p>
-    </div>
-  );
-}
-
-function BarrasClicaveis({
-  dados, selecionada, onSelecionar,
-}: {
-  dados: { chave: string; rotulo: string; valor: number; texto: string; cor: string }[];
-  selecionada: string | null;
-  onSelecionar: (chave: string | null) => void;
-}) {
-  return (
-    <div className="cursor-pointer" style={{ height: Math.max(dados.length * 30, 80) }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart
-          data={dados}
-          layout="vertical"
-          margin={{ left: 0, right: 56 }}
-          barCategoryGap={8}
-          onClick={(s: any) => {
-            const d = dados.find((x) => x.rotulo === s?.activeLabel);
-            if (d) onSelecionar(selecionada === d.chave ? null : d.chave);
-          }}
-        >
-          <XAxis type="number" allowDecimals={false} hide />
-          <YAxis type="category" dataKey="rotulo" width={150} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "hsl(var(--foreground))" }} />
-          <Tooltip cursor={{ fill: "hsl(var(--muted))" }} content={() => null} />
-          <Bar dataKey="valor" radius={[0, 4, 4, 0]} maxBarSize={16}>
-            {dados.map((d) => (
-              <Cell key={d.chave} fill={d.cor} fillOpacity={selecionada && selecionada !== d.chave ? 0.3 : 1} />
-            ))}
-            <LabelList
-              dataKey="valor"
-              content={(props: any) => {
-                const { x, y, width, height, index } = props;
-                return (
-                  <text x={x + width + 6} y={y + height / 2} dy={4} fontSize={12} fontWeight={600} fill="hsl(var(--foreground))">
-                    {dados[index]?.texto}
-                  </text>
-                );
-              }}
-            />
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
-function TabelaRolavel({ vazio, linhas, children }: { vazio: string; linhas: number; children: React.ReactNode }) {
-  if (linhas === 0) return <p className="text-xs text-muted-foreground py-2">{vazio}</p>;
-  return (
-    <div className="max-h-[340px] overflow-y-auto">
-      <Table>{children}</Table>
-    </div>
-  );
-}
-
-function LinkProjeto({ gid, nome }: { gid: string; nome: string }) {
-  return (
-    <a href={`https://app.asana.com/0/${gid}`} target="_blank" rel="noopener noreferrer" className="hover:underline text-foreground">
-      {nome}
-    </a>
-  );
+function Nada({ children }: { children: React.ReactNode }) {
+  return <p className="text-sm text-muted-foreground py-3">{children}</p>;
 }

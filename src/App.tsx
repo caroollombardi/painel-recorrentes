@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -6,18 +7,27 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import Auth from "./pages/Auth";
-import Setup from "./pages/Setup";
-import Home from "./pages/Home";
-import Dashboard from "./pages/Dashboard";
-import Users from "./pages/Users";
-import Settings from "./pages/Settings";
-import ProspeccaoDashboard from "./pages/ProspeccaoDashboard";
-import RegistrosDashboard from "./pages/RegistrosDashboard";
-import IndicadoresArea from "./pages/IndicadoresArea";
-import CarteiraDashboard from "./pages/CarteiraDashboard";
-import SistemaHome from "./pages/SistemaHome";
 import NotFound from "./pages/NotFound";
+import { AppShell } from "@/components/layout/AppShell";
+import { Aviso, Pagina } from "@/components/minimal";
 import { useDashboardData } from "@/hooks/use-dashboard-data";
+
+// Cada tela é baixada só quando é aberta
+const Setup = lazy(() => import("./pages/Setup"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Users = lazy(() => import("./pages/Users"));
+const Settings = lazy(() => import("./pages/Settings"));
+const ProspeccaoDashboard = lazy(() => import("./pages/ProspeccaoDashboard"));
+const RegistrosDashboard = lazy(() => import("./pages/RegistrosDashboard"));
+const IndicadoresArea = lazy(() => import("./pages/IndicadoresArea"));
+const CarteiraDashboard = lazy(() => import("./pages/CarteiraDashboard"));
+const SistemaHome = lazy(() => import("./pages/SistemaHome"));
+
+const Carregando = () => (
+  <div className="min-h-screen flex items-center justify-center bg-background">
+    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+  </div>
+);
 
 const queryClient = new QueryClient();
 
@@ -25,17 +35,12 @@ function AppRoutes() {
   const { user, rolesCarregados, desativado, somenteIndicadores } = useAuth();
   // Os dados de recorrentes (valores de contrato) só são buscados para quem pode vê-los.
   const podeVerRecorrentes = !!user && rolesCarregados && !desativado && !somenteIndicadores;
-  const { dashboardData, isLoading, updateData, lastUpdated, recarregar } = useDashboardData(podeVerRecorrentes);
+  const { dashboardData, isLoading, lastUpdated } = useDashboardData(podeVerRecorrentes);
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    );
-  }
+  if (isLoading) return <Carregando />;
 
   return (
+    <Suspense fallback={<Carregando />}>
     <Routes>
       {/* Public routes */}
       <Route path="/auth" element={<Auth />} />
@@ -57,27 +62,10 @@ function AppRoutes() {
             {dashboardData ? (
               <Dashboard data={dashboardData} lastUpdated={lastUpdated} />
             ) : (
-              <div className="min-h-screen flex items-center justify-center bg-background">
-                <div className="text-center space-y-4 p-8">
-                  <h2 className="text-xl font-display font-semibold text-foreground">Nenhum dado encontrado</h2>
-                  <p className="text-muted-foreground max-w-md">
-                    Nenhum dado encontrado para este período. Use "Atualizar Dados" para importar uma planilha.
-                  </p>
-                </div>
-              </div>
+              <AppShell>
+                <Pagina titulo="Clientes recorrentes"><Aviso>Ainda não há dados deste mês. Clique em Atualizar na tela inicial.</Aviso></Pagina>
+              </AppShell>
             )}
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/admin"
-        element={
-          <ProtectedRoute requireAdmin>
-            <Home
-              onDataUpdate={updateData}
-              onAtualizado={recarregar}
-              hasData={dashboardData !== null}
-            />
           </ProtectedRoute>
         }
       />
@@ -97,7 +85,9 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
+      {/* Endereços antigos */}
       <Route path="/metas-2026" element={<Navigate to="/" replace />} />
+      <Route path="/admin" element={<Navigate to="/" replace />} />
       <Route
         path="/prospeccao"
         element={
@@ -133,6 +123,7 @@ function AppRoutes() {
       {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
       <Route path="*" element={<NotFound />} />
     </Routes>
+    </Suspense>
   );
 }
 

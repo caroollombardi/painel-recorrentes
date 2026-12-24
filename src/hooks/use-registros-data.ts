@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { aoAtualizar } from "@/lib/atualizar-tudo";
 
 export interface Registro {
   key: string;
@@ -26,43 +28,27 @@ export interface RegistrosData {
   registros: Registro[];
 }
 
-let cache: { data: RegistrosData; timestamp: number } | null = null;
-const CACHE_TTL = 5 * 60 * 1000;
+let cache: RegistrosData | null = null;
 
+/** Lê a cópia que o servidor grava todo dia e quando alguém clica em Atualizar na tela inicial. */
 export function useRegistrosData() {
-  const [data, setData] = useState<RegistrosData | null>(cache?.data ?? null);
+  const [data, setData] = useState<RegistrosData | null>(cache);
   const [isLoading, setIsLoading] = useState(!cache);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async (force = false) => {
-    if (!force && cache && Date.now() - cache.timestamp < CACHE_TTL) {
-      setData(cache.data);
-      setIsLoading(false);
-      return;
+  const load = useCallback(async () => {
+    const r = await supabase.from("dashboard_data").select("data").eq("file_name", "__registros_snapshot__").maybeSingle();
+    if (r.error) setError("Não foi possível carregar os registros. Recarregue a página.");
+    else if (!r.data?.data) setError("Os registros ainda não foram lidos. Clique em Atualizar na tela inicial.");
+    else {
+      cache = r.data.data as unknown as RegistrosData;
+      setData(cache);
+      setError(null);
     }
-
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      const res = await fetch("/api/asana-registros");
-      const result = await res.json();
-      if (!res.ok || result?.error) {
-        setError(result?.error || "Erro ao buscar dados do Asana");
-        return;
-      }
-      cache = { data: result as RegistrosData, timestamp: Date.now() };
-      setData(result as RegistrosData);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao buscar dados do Asana");
-    } finally {
-      setIsLoading(false);
-    }
+    setIsLoading(false);
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useEffect(() => { load(); return aoAtualizar(load); }, [load]);
 
-  return { data, isLoading, error, reload: () => load(true) };
+  return { data, isLoading, error };
 }

@@ -1,15 +1,11 @@
 import { useState, useEffect, useCallback, Fragment } from "react";
-import {
-  Plus, Pencil, Save, Users, Loader2, TrendingUp, History,
-  ChevronDown, ChevronRight, AlertTriangle, UserPlus,
-} from "lucide-react";
+import { Plus, Pencil, Save, Loader2, TrendingUp, History, ChevronDown, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
+import { Acao, Titulo } from "@/components/minimal";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -18,7 +14,6 @@ import { useAuth } from "@/contexts/AuthContext";
 // Centralizado aqui para ser removido de uma vez quando os tipos forem regerados.
 const db = supabase as any;
 
-const ACCENT = "#FB7435";
 
 const fmtMoeda = (v: number | null) =>
   v === null || v === undefined
@@ -237,73 +232,47 @@ export default function EquipeManager() {
   const semTaxa = membros.filter(m => m.ativo && !taxaVigente(m));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-10">
       {/* Pendências: gente lançando horas sem cadastro */}
       {!loading && (orfaos.length > 0 || semTaxa.length > 0) && (
-        <Card className="border-warning/40">
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <AlertTriangle className="w-4 h-4 text-warning" />
-              Horas lançadas sem valor
-            </CardTitle>
-            <CardDescription>
-              Esses lançamentos entram no painel valendo zero até o cadastro existir.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
+        <section>
+          <Titulo>Horas lançadas sem valor</Titulo>
+          <p className="text-[13px] text-muted-foreground mt-1">Esses lançamentos entram no painel valendo zero até o cadastro existir.</p>
+          <div className="mt-2">
             {orfaos.map(o => (
-              <div key={o.valor} className="flex items-center justify-between rounded-md border border-border px-3 py-2">
+              <div key={o.valor} className="flex items-center justify-between gap-4 border-b border-border/60 py-2 text-[13px]">
                 <div>
                   <span className="font-medium">{o.valor}</span>
-                  <span className="text-muted-foreground text-sm ml-2">
+                  <span className="text-muted-foreground ml-2">
                     {o.lancamentos} lançamento{o.lancamentos !== 1 ? "s" : ""} sem cadastro
                   </span>
                 </div>
                 {podeGerir && (
-                  <Button size="sm" variant="outline" onClick={() => abrirCadastro(o.valor)}>
-                    <UserPlus className="w-4 h-4 mr-2" />
-                    Cadastrar
-                  </Button>
+                  <button onClick={() => abrirCadastro(o.valor)} className="text-foreground hover:text-primary underline underline-offset-4 decoration-border whitespace-nowrap">Cadastrar</button>
                 )}
               </div>
             ))}
             {semTaxa.map(m => (
-              <div key={m.id} className="flex items-center justify-between rounded-md border border-border px-3 py-2">
+              <div key={m.id} className="flex items-center justify-between gap-4 border-b border-border/60 py-2 text-[13px]">
                 <div>
                   <span className="font-medium">{m.nome}</span>
-                  <span className="text-muted-foreground text-sm ml-2">cadastrado, mas sem valor/hora vigente</span>
+                  <span className="text-muted-foreground ml-2">cadastrado, mas sem valor/hora vigente</span>
                 </div>
                 {podeGerir && (
-                  <Button size="sm" variant="outline" onClick={() => abrirReajuste(m)}>
-                    Definir valor
-                  </Button>
+                  <button onClick={() => abrirReajuste(m)} className="text-foreground hover:text-primary underline underline-offset-4 decoration-border whitespace-nowrap">Definir valor</button>
                 )}
               </div>
             ))}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       )}
 
-      <Card>
-        <CardHeader className="flex flex-row items-start justify-between">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <Users className="w-5 h-5" />
-              Equipe
-            </CardTitle>
-            <CardDescription>
-              Valores por hora com histórico. Um reajuste cria uma nova vigência e não altera o que já foi lançado.
-            </CardDescription>
-          </div>
-          {podeGerir && (
-            <Button onClick={() => abrirCadastro()} style={{ backgroundColor: ACCENT }} className="shrink-0" disabled={loading}>
-              <Plus className="w-4 h-4 mr-2" />
-              Nova pessoa
-            </Button>
-          )}
-        </CardHeader>
-
-        <CardContent>
+      <section>
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
+          <p className="text-[13px] text-muted-foreground">Um reajuste cria uma nova vigência e não muda os meses já fechados.</p>
+          {podeGerir && <Acao icone={Plus} onClick={() => abrirCadastro()} disabled={loading}>Nova pessoa</Acao>}
+        </div>
+        <div className="mt-3">
           {loading ? (
             <div className="flex items-center justify-center py-12 gap-2 text-muted-foreground">
               <Loader2 className="w-5 h-5 animate-spin" />
@@ -319,17 +288,17 @@ export default function EquipeManager() {
               )}
             </div>
           ) : (
-            <div className="rounded-lg border border-border overflow-hidden">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/50">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-[13px]">
+                <thead className="text-xs text-muted-foreground">
                   <tr>
-                    <th className="w-8 px-2 py-3" />
-                    <th className="text-left px-4 py-3 font-medium">Nome</th>
-                    <th className="text-left px-4 py-3 font-medium">Cargo</th>
-                    <th className="text-left px-4 py-3 font-medium">Área</th>
-                    <th className="text-right px-4 py-3 font-medium">Valor/hora</th>
-                    <th className="text-left px-4 py-3 font-medium">Desde</th>
-                    <th className="px-4 py-3 w-28" />
+                    <th className="w-6" />
+                    <th className="text-left pr-4 py-2 font-normal whitespace-nowrap">Nome</th>
+                    <th className="text-left pr-4 py-2 font-normal whitespace-nowrap">Cargo</th>
+                    <th className="text-left pr-4 py-2 font-normal whitespace-nowrap">Área</th>
+                    <th className="text-right pr-4 py-2 font-normal whitespace-nowrap">Valor/hora</th>
+                    <th className="text-left pr-4 py-2 font-normal whitespace-nowrap">Desde</th>
+                    <th className="pr-4 py-2.5 w-28" />
                   </tr>
                 </thead>
                 <tbody>
@@ -339,8 +308,8 @@ export default function EquipeManager() {
                     const hist = historico(m);
                     return (
                       <Fragment key={m.id}>
-                        <tr className="border-t border-border hover:bg-muted/30 transition-colors">
-                          <td className="px-2 py-3">
+                        <tr className="border-t border-border/60">
+                          <td className="py-2.5">
                             {hist.length > 1 && (
                               <button
                                 onClick={() => setExpandido(aberto ? null : m.id)}
@@ -351,21 +320,21 @@ export default function EquipeManager() {
                               </button>
                             )}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="pr-4 py-2.5">
                             <span className="font-medium">{m.nome}</span>
-                            {!m.ativo && <Badge variant="secondary" className="ml-2">Inativo</Badge>}
+                            {!m.ativo && <span className="ml-2 text-muted-foreground">inativo</span>}
                             {m.apelidos?.length > 0 && (
                               <p className="text-xs text-muted-foreground mt-0.5">
                                 também importado como {m.apelidos.join(", ")}
                               </p>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-muted-foreground">{m.cargo}</td>
-                          <td className="px-4 py-3 text-muted-foreground">{m.area ?? "—"}</td>
-                          <td className="px-4 py-3 text-right font-medium">
-                            {vigente ? fmtMoeda(vigente.valor_hora) : <span className="text-warning">sem valor</span>}
+                          <td className="pr-4 py-2.5 text-muted-foreground">{m.cargo}</td>
+                          <td className="pr-4 py-2.5 text-muted-foreground">{m.area ?? "—"}</td>
+                          <td className="pr-4 py-2.5 text-right font-medium">
+                            {vigente ? fmtMoeda(vigente.valor_hora) : <span className="text-destructive dark:text-red-400">sem valor</span>}
                           </td>
-                          <td className="px-4 py-3 text-muted-foreground">
+                          <td className="pr-4 py-2.5 text-muted-foreground">
                             {vigente ? fmtData(vigente.vigencia_inicio) : "—"}
                             {hist.length > 1 && (
                               <span className="text-xs ml-2">
@@ -374,7 +343,7 @@ export default function EquipeManager() {
                               </span>
                             )}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="pr-4 py-2.5">
                             {podeGerir && (
                               <div className="flex items-center gap-1 justify-end">
                                 <Button variant="ghost" size="icon" onClick={() => abrirReajuste(m)} aria-label={`Registrar reajuste de ${m.nome}`}>
@@ -388,9 +357,9 @@ export default function EquipeManager() {
                           </td>
                         </tr>
                         {aberto && (
-                          <tr className="bg-muted/20 border-t border-border">
+                          <tr>
                             <td />
-                            <td colSpan={6} className="px-4 py-3">
+                            <td colSpan={6} className="pr-4 py-2.5">
                               <p className="text-xs text-muted-foreground mb-2">Histórico de valores</p>
                               <div className="space-y-1">
                                 {hist.map(t => (
@@ -413,8 +382,8 @@ export default function EquipeManager() {
               </table>
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
       {/* Cadastro / edição */}
       <Dialog open={cadastroAberto} onOpenChange={setCadastroAberto}>
@@ -535,7 +504,7 @@ export default function EquipeManager() {
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setCadastroAberto(false)}>Cancelar</Button>
-            <Button onClick={salvarCadastro} style={{ backgroundColor: ACCENT }} disabled={saving}>
+            <Button onClick={salvarCadastro} disabled={saving}>
               {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
               {saving ? "Salvando..." : "Salvar"}
             </Button>
@@ -596,7 +565,7 @@ export default function EquipeManager() {
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setReajusteAberto(false)}>Cancelar</Button>
-            <Button onClick={salvarReajuste} style={{ backgroundColor: ACCENT }} disabled={saving}>
+            <Button onClick={salvarReajuste} disabled={saving}>
               {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <TrendingUp className="w-4 h-4 mr-2" />}
               {saving ? "Registrando..." : "Registrar reajuste"}
             </Button>

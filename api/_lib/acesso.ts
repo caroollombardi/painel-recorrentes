@@ -23,8 +23,8 @@ export function supabaseServidor() {
   };
 }
 
-/** "cron" ou o id do usuário. Sem permissão, lança Recusado. */
-export async function exigirAdmin(req: VercelRequest, supa: ReturnType<typeof supabaseServidor>): Promise<string> {
+/** Quem não é da rotina diária precisa estar logado, ativo e com um perfil que veja o painel todo. Sem permissão, lança Recusado. */
+export async function exigirEquipe(req: VercelRequest, supa: ReturnType<typeof supabaseServidor>): Promise<string> {
   const e = process.env;
   const auth = String(req.headers.authorization || "");
   if (e.CRON_SECRET && auth === `Bearer ${e.CRON_SECRET}`) return "cron";
@@ -34,9 +34,17 @@ export async function exigirAdmin(req: VercelRequest, supa: ReturnType<typeof su
   const id = u?.ok ? ((await u.json()) as { id?: string }).id : null;
   if (!id) throw new Recusado(401, "Sua sessão expirou. Entre de novo no painel.");
   const [papeis, perfil] = await Promise.all([
-    supa(`user_roles?select=role&user_id=eq.${id}&role=eq.admin`),
+    supa(`user_roles?select=role&user_id=eq.${id}`) as Promise<{ role: string }[]>,
     supa(`profiles?select=is_active&user_id=eq.${id}`),
   ]);
-  if (!papeis?.length || perfil?.[0]?.is_active === false) throw new Recusado(403, "Só administradores podem atualizar os dados.");
+  if (!papeis?.some((p) => p.role !== "indicadores") || perfil?.[0]?.is_active === false) throw new Recusado(403, "Seu acesso não permite isso.");
   return id;
+}
+
+/** Troca (ou cria) a cópia que as telas leem na tabela dashboard_data. */
+export async function gravarCopia(supa: ReturnType<typeof supabaseServidor>, nome: string, data: unknown): Promise<void> {
+  const corpo = { file_name: nome, data, updated_at: new Date().toISOString() };
+  const [linha] = await supa(`dashboard_data?select=id&file_name=eq.${nome}&order=updated_at.desc&limit=1`);
+  await (linha ? supa(`dashboard_data?id=eq.${linha.id}`, { method: "PATCH", prefer: "return=minimal", body: corpo })
+    : supa("dashboard_data", { method: "POST", prefer: "return=minimal", body: corpo }));
 }

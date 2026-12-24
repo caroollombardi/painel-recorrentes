@@ -1,4 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+// extensão .js obrigatória: o projeto é "type": "module" e a Vercel roda o JS compilado
+import { exigirEquipe, Recusado, supabaseServidor } from "./_lib/acesso.js";
 
 const WORKSPACE_GID = "1209757363771221";
 const ASANA_BASE = "https://app.asana.com/api/1.0";
@@ -51,15 +53,12 @@ interface CategorizedTask extends AsanaTask {
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (req.method === "OPTIONS") {
-    return res.status(200).end();
-  }
-
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
   try {
+    await exigirEquipe(req, supabaseServidor());
     const pat = process.env.ASANA_PAT;
     if (!pat) {
       return res.status(500).json({ error: "ASANA_PAT não configurado" });
@@ -138,6 +137,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       },
     });
   } catch (err: unknown) {
+    if (err instanceof Recusado) return res.status(err.status).json({ error: err.message });
     const msg = err instanceof Error ? err.message : String(err);
     console.error("asana-proxy:", msg);
     return res.status(500).json({ error: msg });

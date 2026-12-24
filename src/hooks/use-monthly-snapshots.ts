@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { aoAtualizar } from "@/lib/atualizar-tudo";
 import { DashboardData, ClientData } from "@/lib/data-parser";
 
 export interface MonthlySnapshot {
@@ -58,6 +59,7 @@ export function useMonthlySnapshots() {
 
   useEffect(() => {
     fetchSnapshots();
+    return aoAtualizar(fetchSnapshots);
   }, [fetchSnapshots]);
 
   // Save a snapshot for the current data

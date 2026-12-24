@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 // extensão .js obrigatória: o projeto é "type": "module" e a Vercel roda o JS compilado
+import { exigirEquipe, gravarCopia, Recusado, supabaseServidor } from "./_lib/acesso.js";
 import { agruparRegistros, type RegistroTask } from "./_lib/registros-core.js";
 
 export const config = { maxDuration: 60 };
@@ -75,10 +76,11 @@ function janelas(meses: number, agora: Date, mesesPorJanela = 3): [Date, Date][]
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (req.method === "OPTIONS") return res.status(200).end();
-  if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
+  if (req.method !== "GET" && req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
   try {
+    const supa = supabaseServidor();
+    await exigirEquipe(req, supa);
     const pat = process.env.ASANA_PAT;
     if (!pat) return res.status(500).json({ error: "ASANA_PAT não configurado" });
 
@@ -102,15 +104,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const registros = agruparRegistros([...porGid.values()], agora);
 
-    // cache na borda da Vercel: evita refazer dezenas de buscas no Asana a cada visita
-    res.setHeader("Cache-Control", "s-maxage=600, stale-while-revalidate=1800");
-    return res.json({
-      generatedAt: agora.toISOString(),
-      periodoMeses: meses,
-      tarefasLidas: porGid.size,
-      registros,
-    });
+    if (!porGid.size) throw new Error("O Asana não devolveu nenhuma tarefa de registro. A cópia anterior foi mantida.");
+    // As telas leem esta cópia: abrir a página não refaz dezenas de buscas no Asana
+    await gravarCopia(supa, "__registros_snapshot__", { generatedAt: agora.toISOString(), periodoMeses: meses, tarefasLidas: porGid.size, registros });
+    return res.json({ ok: true, registros: registros.length });
   } catch (err: unknown) {
+    if (err instanceof Recusado) return res.status(err.status).json({ error: err.message });
     const msg = err instanceof Error ? err.message : String(err);
     console.error("asana-registros:", msg);
     return res.status(500).json({ error: msg });

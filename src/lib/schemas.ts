@@ -52,7 +52,6 @@ const creditUsageSchema = z.object({
   limiteRisco: z.number().optional(),
   limiteEstouro: z.number().optional(),
   limiteProprio: z.boolean().optional(),
-  alertasAtivos: z.boolean().optional(),
 }).nullable();
 
 // Schema for ClientData

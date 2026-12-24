@@ -2,7 +2,7 @@ import { ReactNode, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
   Home, Users, Filter as FunnelIcon, Settings as SettingsIcon,
-  UsersRound, Upload, PanelLeftClose, PanelLeft, Menu, X, Gauge, FileCheck2, FolderKanban, Moon, Sun, LogOut,
+  UsersRound, PanelLeftClose, PanelLeft, Menu, X, Gauge, FileCheck2, FolderKanban, Moon, Sun, LogOut,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
@@ -28,7 +28,6 @@ const NAVEGACAO: ItemNav[] = [
 ];
 
 const ADMINISTRACAO: ItemNav[] = [
-  { label: "Atualizar dados", icon: Upload, path: "/admin", restrito: "admin" },
   { label: "Usuários", icon: UsersRound, path: "/users", restrito: "admin" },
   { label: "Configurações", icon: SettingsIcon, path: "/settings", restrito: "admin" },
 ];

@@ -1,16 +1,6 @@
 import { useMemo, useState } from "react";
-import { ChevronDown } from "lucide-react";
-import { InfoDica } from "@/components/prospeccao/InfoDica";
-import { Badge } from "@/components/ui/badge";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
-import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, LabelList,
-} from "recharts";
+import { Abas, BarrasLista, CEL, Escolha, Externo, LINHA, Tabela, VERMELHO } from "@/components/minimal";
+import { cn } from "@/lib/utils";
 import type { PlacarReunioes as PlacarData } from "@/hooks/use-prospeccao-data";
 
 // Tem filtro próprio na tela e aparece no ranking mesmo zerado. Qualquer outra pessoa que
@@ -77,176 +67,58 @@ export function PlacarReunioes({ placar }: { placar: PlacarData }) {
     const l = Object.entries(pontos)
       .map(([nome, total]) => ({ nome, curto: primeiroNome(nome), total }))
       .sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome));
-    const max = l[0]?.total ?? 0;
-    const empateNoTopo = l.filter((x) => x.total === max).length > 1;
-    return l.map((x) => ({ ...x, lider: max > 0 && !empateNoTopo && x.total === max }));
+    return l;
   }, [noPeriodo]);
 
   const hoje = hojeISO();
   const atrasadas = placar.reunioesPendentes.filter((p) => p.prazo && p.prazo < hoje).length;
 
-  const abas: { k: Lista; rotulo: string; n: number; alerta?: string }[] = [
-    { k: "periodo", rotulo: "Agendadas no período", n: noPeriodo.length },
-    { k: "proximas", rotulo: "Próximas reuniões", n: futuras.length },
-    {
-      k: "aguardando",
-      rotulo: "Aguardando agendamento",
-      n: placar.reunioesPendentes.length,
-      alerta: atrasadas > 0 ? `${atrasadas} vencida${atrasadas > 1 ? "s" : ""}` : undefined,
-    },
-  ];
+  const asana = (p: string, t: string) => `https://app.asana.com/0/${p}/${t}`;
+  const linhas = lista === "periodo" ? noPeriodo : lista === "proximas" ? futuras : [];
 
   return (
-    <section className="bg-card rounded-xl border border-border p-5 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <h3 className="text-sm font-display font-semibold text-foreground flex items-center gap-1.5">
-          Reuniões agendadas <InfoDica texto={REGRA_PLACAR} />
-        </h3>
-        <Select value={periodo} onValueChange={(v) => setPeriodo(v as Periodo)}>
-          <SelectTrigger className="w-[170px] h-8 text-sm"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {(Object.keys(PERIODO_LABEL) as Periodo[]).map((p) => (
-              <SelectItem key={p} value={p}>{PERIODO_LABEL[p]}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+    <section>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6">
+        <h2 title={REGRA_PLACAR} className="text-sm font-display font-semibold text-foreground">Reuniões</h2>
+        <Escolha rotulo="Período" semVazio valor={periodo} onChange={(v) => setPeriodo(v as Periodo)}
+          opcoes={(Object.keys(PERIODO_LABEL) as Periodo[]).map((p) => [p, PERIODO_LABEL[p]])} />
       </div>
-
-      {ranking.length > 1 && <div style={{ height: Math.max(ranking.length * 38, 90) }}>
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={ranking} layout="vertical" margin={{ left: 0, right: 36 }} barCategoryGap={10}>
-            <XAxis type="number" allowDecimals={false} hide domain={[0, (max: number) => Math.max(max, 1)]} />
-            <YAxis type="category" dataKey="curto" width={72} tickLine={false} axisLine={false} tick={{ fontSize: 13, fill: "hsl(var(--foreground))" }} />
-            <Tooltip cursor={{ fill: "hsl(var(--muted))" }} formatter={(v: number) => [v, "Reuniões agendadas"]} labelFormatter={(_, p) => p?.[0]?.payload?.nome ?? ""} />
-            <Bar dataKey="total" radius={[0, 4, 4, 0]} maxBarSize={18} minPointSize={2}>
-              {ranking.map((r) => (
-                <Cell key={r.nome} fill={r.lider ? "#FB7435" : "hsl(var(--muted-foreground) / 0.45)"} />
-              ))}
-              <LabelList dataKey="total" position="right" style={{ fontSize: 13, fontWeight: 600, fill: "hsl(var(--foreground))" }} />
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
-      </div>}
-
-      <div className={`flex flex-wrap gap-2 ${ranking.length > 1 ? "mt-4 pt-3 border-t border-border" : ""}`}>
-        {abas.map((a) => (
-          <button
-            key={a.k}
-            type="button"
-            onClick={() => setLista((atual) => (atual === a.k ? null : a.k))}
-            aria-expanded={lista === a.k}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors ${
-              lista === a.k ? "border-foreground/30 bg-muted text-foreground" : "border-border text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {a.rotulo}
-            <span className="font-semibold text-foreground">{a.n}</span>
-            {a.alerta && <span className="text-destructive">· {a.alerta}</span>}
-            <ChevronDown className={`w-3 h-3 transition-transform ${lista === a.k ? "rotate-180" : ""}`} />
-          </button>
-        ))}
-      </div>
-
-      {lista && (
-        <div className="mt-3 max-h-[320px] overflow-y-auto">
-          {lista === "periodo" && (
-            noPeriodo.length === 0 ? <Vazio texto="Nenhuma reunião agendada no período." /> : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Projeto</TableHead>
-                    <TableHead>Agendou</TableHead>
-                    <TableHead className="text-right">Reunião</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {noPeriodo.map((r) => (
-                    <TableRow key={r.taskGid}>
-                      <TableCell>
-                        <LinkAsana projeto={r.projetoGid} tarefa={r.taskGid} nome={r.projeto} />
-                        {r.reuniaoDataPor !== r.agendadaPor && r.reuniaoDataPor !== "Não identificado" && r.reuniaoDataPor !== "—" && (
-                          <span className="block text-xs text-muted-foreground">Data colocada por {primeiroNome(r.reuniaoDataPor)}</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">{primeiroNome(r.agendadaPor)}</TableCell>
-                      <TableCell className="text-right whitespace-nowrap text-muted-foreground">{formatarReuniao(r.reuniaoData)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )
-          )}
-
-          {lista === "proximas" && (
-            futuras.length === 0 ? <Vazio texto="Nenhuma reunião com data de hoje em diante." /> : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Reunião</TableHead>
-                    <TableHead>Projeto</TableHead>
-                    <TableHead className="text-right">Agendou</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {futuras.map((r) => (
-                    <TableRow key={r.taskGid}>
-                      <TableCell className="whitespace-nowrap font-medium text-foreground">{formatarReuniao(r.reuniaoData)}</TableCell>
-                      <TableCell><LinkAsana projeto={r.projetoGid} tarefa={r.taskGid} nome={r.projeto} /></TableCell>
-                      <TableCell className="text-right text-muted-foreground">{primeiroNome(r.agendadaPor)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )
-          )}
-
-          {lista === "aguardando" && (
-            placar.reunioesPendentes.length === 0 ? <Vazio texto="Nenhuma reunião esperando para ser agendada." /> : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Projeto</TableHead>
-                    <TableHead>Responsável</TableHead>
-                    <TableHead className="text-right">Prazo</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {placar.reunioesPendentes.map((p) => {
-                    const vencida = !!p.prazo && p.prazo < hoje;
-                    return (
-                      <TableRow key={p.taskGid}>
-                        <TableCell><LinkAsana projeto={p.projetoGid} tarefa={p.taskGid} nome={p.projeto} /></TableCell>
-                        <TableCell className="text-muted-foreground">{p.responsavel ? primeiroNome(p.responsavel) : "Sem responsável"}</TableCell>
-                        <TableCell className="text-right">
-                          {p.prazo ? (
-                            <Badge variant="outline" className={vencida ? "bg-destructive/10 text-destructive border-destructive/20" : "text-muted-foreground"}>
-                              {vencida ? "Vencido " : ""}{formatarPrazo(p.prazo)}
-                            </Badge>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">Sem prazo</span>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            )
-          )}
-        </div>
+      {ranking.length > 1 && (
+        <div className="mt-2 max-w-xl"><BarrasLista itens={ranking.map((r) => ({ id: r.nome, rotulo: r.nome, valor: r.total }))} /></div>
       )}
+      <div className="mt-4">
+        <Abas<Lista> rotulo="Lista de reuniões" valor={lista ?? ""} onChange={(k) => setLista(lista === k ? null : k)} opcoes={[
+          ["periodo", "Agendadas no período", noPeriodo.length], ["proximas", "Próximas", futuras.length], ["aguardando", "Aguardando agendamento", placar.reunioesPendentes.length],
+        ]} />
+        {atrasadas > 0 && <p className={cn("text-xs mt-2", VERMELHO)}>{atrasadas} {atrasadas > 1 ? "agendamentos vencidos" : "agendamento vencido"}</p>}
+      </div>
+
+      {(lista === "periodo" || lista === "proximas") && (!linhas.length ? <Vazio>Nenhuma reunião.</Vazio> : (
+        <Tabela rolar colunas={["Projeto", "Agendou", ">Reunião"]}>
+          {linhas.map((r) => (
+            <tr key={r.taskGid} className={LINHA}>
+              <td className={CEL}><Externo href={asana(r.projetoGid, r.taskGid)}>{r.projeto}</Externo></td>
+              <td className={cn(CEL, "text-muted-foreground")}>{primeiroNome(r.agendadaPor)}</td>
+              <td className={cn(CEL, "text-right tabular-nums whitespace-nowrap text-muted-foreground")}>{formatarReuniao(r.reuniaoData)}</td>
+            </tr>
+          ))}
+        </Tabela>
+      ))}
+      {lista === "aguardando" && (!placar.reunioesPendentes.length ? <Vazio>Nenhuma reunião esperando para ser agendada.</Vazio> : (
+        <Tabela rolar colunas={["Projeto", "Responsável", ">Prazo"]}>
+          {placar.reunioesPendentes.map((p) => (
+            <tr key={p.taskGid} className={LINHA}>
+              <td className={CEL}><Externo href={asana(p.projetoGid, p.taskGid)}>{p.projeto}</Externo></td>
+              <td className={cn(CEL, "text-muted-foreground")}>{p.responsavel ? primeiroNome(p.responsavel) : "Sem responsável"}</td>
+              <td className={cn(CEL, "text-right tabular-nums", p.prazo && p.prazo < hoje ? VERMELHO : "text-muted-foreground")}>{p.prazo ? formatarPrazo(p.prazo) : "sem prazo"}</td>
+            </tr>
+          ))}
+        </Tabela>
+      ))}
     </section>
   );
 }
 
-function Vazio({ texto }: { texto: string }) {
-  return <p className="text-xs text-muted-foreground py-3">{texto}</p>;
-}
-
-function LinkAsana({ projeto, tarefa, nome }: { projeto: string; tarefa: string; nome: string }) {
-  return (
-    <a href={`https://app.asana.com/0/${projeto}/${tarefa}`} target="_blank" rel="noopener noreferrer" className="hover:underline text-foreground">
-      {nome}
-    </a>
-  );
+function Vazio({ children }: { children: React.ReactNode }) {
+  return <p className="text-sm text-muted-foreground py-3">{children}</p>;
 }

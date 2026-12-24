@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { aoAtualizar } from "@/lib/atualizar-tudo";
 import { recortarProspeccao } from "@/lib/prospeccao-recorte";
 
 export type Desfecho = "ganho" | "perdido" | "generico" | "vazio" | null;
@@ -117,22 +118,10 @@ export interface ProspeccaoData {
 }
 
 // O funil é lido de uma cópia salva no Supabase (mesma tabela do Clientes Recorrentes),
-// então a página abre na hora. O servidor atualiza a cópia todo dia; um admin pode pedir na hora.
+// então a página abre na hora. O servidor atualiza a cópia todo dia e pelo botão Atualizar da tela inicial.
 export const PROSPECCAO_SNAPSHOT_KEY = "__prospeccao_snapshot__";
 
 let cache: { data: ProspeccaoData; updatedAt: Date | null } | null = null;
-
-// O servidor lê o Asana, grava a cópia e devolve o resultado. Só administradores.
-async function buscarDoAsana(): Promise<ProspeccaoData> {
-  const { data: { session } } = await supabase.auth.getSession();
-  const res = await fetch("/api/asana-prospeccao", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${session?.access_token ?? ""}` },
-  });
-  const result = await res.json().catch(() => null);
-  if (!result || !res.ok || result.error) throw new Error(result?.error || "O servidor demorou demais para responder. Tente de novo em 1 minuto.");
-  return result as ProspeccaoData;
-}
 
 async function lerSnapshot(): Promise<{ data: ProspeccaoData; updatedAt: Date } | null> {
   const { data, error } = await supabase
@@ -145,20 +134,11 @@ async function lerSnapshot(): Promise<{ data: ProspeccaoData; updatedAt: Date } 
   return { data: data.data as unknown as ProspeccaoData, updatedAt: new Date(data.updated_at) };
 }
 
-/** Atualiza a cópia no servidor e avisa as telas abertas. É a mesma rotina que roda todo dia. */
-export async function sincronizarProspeccaoDoAsana(): Promise<ProspeccaoData> {
-  const fresh = await buscarDoAsana();
-  cache = { data: fresh, updatedAt: new Date() };
-  window.dispatchEvent(new Event("prospeccaoAtualizada"));
-  return fresh;
-}
-
 export function useProspeccaoData() {
   const [completo, setData] = useState<ProspeccaoData | null>(cache?.data ?? null);
   const data = useMemo(() => completo && recortarProspeccao(completo), [completo]);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(cache?.updatedAt ?? null);
   const [isLoading, setIsLoading] = useState(!cache);
-  const [isSyncing, setIsSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -171,7 +151,7 @@ export function useProspeccaoData() {
         setData(snap.data);
         setUpdatedAt(snap.updatedAt);
       } else {
-        throw new Error("O funil ainda não foi carregado. Um administrador precisa clicar em Atualizar do Asana.");
+        throw new Error("O funil ainda não foi carregado. Clique em Atualizar na tela inicial.");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao carregar o funil de prospecção");
@@ -180,29 +160,7 @@ export function useProspeccaoData() {
     }
   }, []);
 
-  const sincronizar = useCallback(async () => {
-    setIsSyncing(true);
-    setError(null);
-    try {
-      const fresh = await sincronizarProspeccaoDoAsana();
-      setData(fresh);
-      setUpdatedAt(new Date());
-    } finally {
-      setIsSyncing(false);
-    }
-  }, []);
+  useEffect(() => { load(); return aoAtualizar(load); }, [load]);
 
-  useEffect(() => {
-    load();
-    const onAtualizada = () => {
-      if (cache) {
-        setData(cache.data);
-        setUpdatedAt(cache.updatedAt);
-      }
-    };
-    window.addEventListener("prospeccaoAtualizada", onAtualizada);
-    return () => window.removeEventListener("prospeccaoAtualizada", onAtualizada);
-  }, [load]);
-
-  return { data, updatedAt, isLoading, isSyncing, error, reload: load, sincronizar };
+  return { data, updatedAt, isLoading, error };
 }

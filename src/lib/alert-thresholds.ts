@@ -9,11 +9,10 @@ export interface Limites {
   estouro: number;
   /** true quando o cliente tem regra própria, false quando herda o geral. */
   proprio: boolean;
-  alertasAtivos: boolean;
 }
 
 export const LIMITES_PADRAO: Limites = {
-  atencao: 60, risco: 80, estouro: 100, proprio: false, alertasAtivos: true,
+  atencao: 60, risco: 80, estouro: 100, proprio: false,
 };
 
 export interface TabelaLimites {
@@ -47,13 +46,12 @@ export async function carregarLimites(): Promise<TabelaLimites> {
         risco: globais.threshold_risk ?? LIMITES_PADRAO.risco,
         estouro: globais.threshold_overflow ?? LIMITES_PADRAO.estouro,
         proprio: false,
-        alertasAtivos: true,
       };
     }
 
     const { data: regras } = await db
       .from("clientes")
-      .select("nome, apelidos, cliente_alertas(threshold_attention, threshold_risk, threshold_overflow, alertas_ativos)")
+      .select("nome, apelidos, cliente_alertas(threshold_attention, threshold_risk, threshold_overflow)")
       .eq("ativo", true);
 
     for (const c of regras ?? []) {
@@ -62,7 +60,7 @@ export async function carregarLimites(): Promise<TabelaLimites> {
 
       const temAlgo =
         r.threshold_attention !== null || r.threshold_risk !== null ||
-        r.threshold_overflow !== null || r.alertas_ativos === false;
+        r.threshold_overflow !== null;
       if (!temAlgo) continue;
 
       const limites: Limites = {
@@ -70,7 +68,6 @@ export async function carregarLimites(): Promise<TabelaLimites> {
         risco: r.threshold_risk ?? padrao.risco,
         estouro: r.threshold_overflow ?? padrao.estouro,
         proprio: true,
-        alertasAtivos: r.alertas_ativos ?? true,
       };
 
       porCliente.set(chave(c.nome), limites);

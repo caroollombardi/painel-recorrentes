@@ -133,6 +133,12 @@ export function linhaDaCarteira(
   };
 }
 
+/** Dia (no fuso do escritório) da última tarefa concluída. Nulo: nenhuma no período lido. */
+export function ultimoAvanco(tarefas: { completed?: boolean; completed_at?: string | null }[]): string | null {
+  const ultima = tarefas.filter((t) => t.completed && t.completed_at).map((t) => t.completed_at!).sort().at(-1);
+  return ultima ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(ultima)) : null;
+}
+
 /** Contagens do dia, para a curva de evolução. Só projetos pontuais: os contínuos nunca encerram. */
 export function resumoDoDia(linhas: LinhaCarteira[]) {
   const p = linhas.filter((l) => !l.continuo);

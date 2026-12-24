@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { supabase } from "@/integrations/supabase/client";
 
 export interface AsanaTask {
   gid: string;
@@ -46,11 +47,11 @@ export function useAsanaClient(clientName: string | null) {
     setError(null);
     setData(null);
 
-    fetch("/api/asana-proxy", {
+    supabase.auth.getSession().then(({ data: { session } }) => fetch("/api/asana-proxy", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token ?? ""}` },
       body: JSON.stringify({ client: clientName }),
-    })
+    }))
       .then(async (res) => {
         const result = await res.json();
         if (!res.ok) {
