@@ -51,7 +51,7 @@ export default function Cadeia() {
               <Titulo>{aberto.nome}</Titulo>{edita && <Acao icone={Plus} onClick={() => setNovo(true)}>Novo processo</Acao>}
             </div>
             {aberto.descricao && <p className="text-[13px] text-muted-foreground mt-2">{aberto.descricao}</p>}
-            {explicacao && <div className="py-4"><Explica texto={explicacao} /></div>}
+            {explicacao && <div className="py-3"><Explica texto={explicacao} /></div>}
             <Arvore processos={ativos.filter((p) => p.macroprocesso_id === aberto.id)} status={veTudo} />
           </section>
         )}
@@ -61,7 +61,7 @@ export default function Cadeia() {
   );
 }
 function Explica({ texto }: { texto: Explicacao }) {
-  return <dl className="grid grid-cols-1 md:grid-cols-3 gap-x-8 gap-y-4">{PERGUNTAS.map((p, i) => <div key={p}><dt className="text-sm font-display font-semibold text-foreground">{p}</dt><dd className="text-[13px] leading-relaxed text-muted-foreground mt-1">{texto[i]}</dd></div>)}</dl>;
+  return <dl className="grid grid-cols-1 sm:grid-cols-3 gap-x-8 gap-y-2 text-[13px]">{PERGUNTAS.map((p, i) => <div key={p}><dt className="text-xs text-muted-foreground">{p}</dt><dd className="text-foreground">{texto[i]}</dd></div>)}</dl>;
 }
 function Faixa({ titulo, texto, children }: { titulo: string; texto: string; children: React.ReactNode }) {
   return <section className="grid grid-cols-1 lg:grid-cols-[130px_1fr] gap-x-6 gap-y-2 items-center py-2"><div><h2 className="text-sm font-display font-semibold text-foreground">{titulo}</h2><p className="text-xs text-muted-foreground">{texto}</p></div>{children}</section>;
