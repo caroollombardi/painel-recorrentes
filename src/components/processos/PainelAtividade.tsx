@@ -1,9 +1,10 @@
-import { Plus, Trash2, X } from "lucide-react";
+import { useState } from "react";
+import { Check, Copy, Plus, Trash2, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Acao, Escolha, Externo } from "@/components/minimal";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { docValido } from "@/lib/processos/fluxo";
+import { docValido, modeloEmHtml, partesDoModelo } from "@/lib/processos/fluxo";
 import { FORMA, TIPO_DOC, type Atividade, type CampoTexto, type Fluxo } from "@/lib/processos/tipos";
 
 const GRUPOS: { titulo: string; campos: [CampoTexto, string, ("linha" | "texto")?][] }[] = [
@@ -12,6 +13,8 @@ const GRUPOS: { titulo: string; campos: [CampoTexto, string, ("linha" | "texto")
   { titulo: "Riscos e controles", campos: [["riscos", "Riscos"], ["controles", "Controles"]] },
   { titulo: "Sistemas, indicadores e automação", campos: [["sistemas", "Sistemas utilizados", "linha"], ["indicadores", "Indicadores relacionados"], ["automacao", "Oportunidade de automação"]] },
 ];
+// Consulta de vez em quando: ficam recolhidos para o passo caber na tela
+const DE_APOIO: CampoTexto[] = ["entradas", "saidas", "controles", "sistemas", "indicadores"];
 export interface ProcessoRef { id: string; codigo: string; nome: string }
 
 function Texto({ rotulo, valor }: { rotulo: string; valor: string | null }) {
@@ -19,10 +22,38 @@ function Texto({ rotulo, valor }: { rotulo: string; valor: string | null }) {
   return <div><dt className="text-xs text-muted-foreground">{rotulo}</dt><dd className="text-[13px] text-foreground whitespace-pre-line mt-0.5">{valor}</dd></div>;
 }
 
+async function copiar(texto: string) {
+  try { await navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([texto], { type: "text/plain" }), "text/html": new Blob([modeloEmHtml(texto)], { type: "text/html" }) })]); }
+  catch { await navigator.clipboard.writeText(texto); }
+}
+/** Texto pronto do escritório. Fica recolhido para não pesar a leitura. */
+function Modelo({ valor }: { valor: string | null | undefined }) {
+  const [aviso, setAviso] = useState<{ i: number; ok: boolean } | null>(null);
+  const partes = partesDoModelo(valor);
+  if (!partes.length) return null;
+  const aoCopiar = async (i: number) => { try { await copiar(partes[i].texto); setAviso({ i, ok: true }); } catch { setAviso({ i, ok: false }); } setTimeout(() => setAviso(null), 2500); };
+  return (
+    <details className="group/modelo">
+      <summary className="cursor-pointer text-[13px] font-medium text-foreground hover:text-primary w-fit">Modelo para copiar</summary>
+      <div className="mt-2 border-l-2 border-primary pl-3 space-y-4">
+        {partes.map((x, i) => (
+          <div key={i}>
+            <div className="flex items-center justify-between gap-3"><span className="text-xs text-muted-foreground">{x.titulo}</span>
+              <Acao icone={aviso?.i === i && aviso.ok ? Check : Copy} onClick={() => aoCopiar(i)}>{aviso?.i !== i ? "Copiar" : aviso.ok ? "Copiado" : "Não copiou"}</Acao></div>
+            <p className="text-[13px] text-foreground whitespace-pre-line break-words">{x.texto}</p>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 /** Leitura: só aparece o que foi preenchido. */
 export function LerAtividade({ a, fluxo, processos }: { a: Atividade; fluxo: Fluxo; processos: ProcessoRef[] }) {
   const ref = processos.find((p) => p.id === a.processo_ref);
-  const vazio = !a.descricao && !a.instrucoes && !a.checklist.length && !a.documentos.length && !ref && GRUPOS.every((g) => g.campos.every(([c]) => !a[c]));
+  const campos = GRUPOS.flatMap((g) => g.campos).filter(([c]) => c !== "sla");
+  const apoio = campos.filter(([c]) => DE_APOIO.includes(c) && a[c]?.trim());
+  const vazio = !a.descricao && !a.instrucoes && !a.modelo && !a.checklist.length && !a.documentos.length && !ref && GRUPOS.every((g) => g.campos.every(([c]) => !a[c]));
   return (
     <div className="space-y-4">
       <p className="text-[13px] text-muted-foreground">
@@ -32,11 +63,18 @@ export function LerAtividade({ a, fluxo, processos }: { a: Atividade; fluxo: Flu
       <dl className="space-y-4">
         <Texto rotulo="Descrição" valor={a.descricao} />
         <Texto rotulo="Como fazer" valor={a.instrucoes} />
+        {a.modelo?.trim() && <div><dt className="sr-only">Modelo</dt><dd><Modelo valor={a.modelo} /></dd></div>}
         {a.checklist.length > 0 && <div><dt className="text-xs text-muted-foreground">Conferir</dt><dd><ul className="mt-1 space-y-1">{a.checklist.map((t, i) => <li key={i} className="flex gap-2 text-[13px]"><span aria-hidden className="mt-[3px] w-3 h-3 border border-foreground/40 rounded-[2px] shrink-0" />{t}</li>)}</ul></dd></div>}
         {a.documentos.length > 0 && <div><dt className="text-xs text-muted-foreground">Documentos</dt><dd><ul className="mt-1 space-y-1">{a.documentos.map((d, i) => <li key={i} className="text-[13px]"><Externo href={d.url}>{d.titulo}</Externo> <span className="text-xs text-muted-foreground">{TIPO_DOC[d.tipo]}</span></li>)}</ul></dd></div>}
         {ref && <div><dt className="text-xs text-muted-foreground">Processo ligado</dt><dd className="text-[13px]"><Link to={`/processos/${ref.id}`} className="text-foreground hover:underline underline-offset-4">{ref.codigo} {ref.nome}</Link></dd></div>}
-        {GRUPOS.flatMap((g) => g.campos).filter(([c]) => c !== "sla").map(([c, r]) => <Texto key={c} rotulo={r} valor={a[c]} />)}
+        {campos.filter(([c]) => !DE_APOIO.includes(c)).map(([c, r]) => <Texto key={c} rotulo={r} valor={a[c]} />)}
       </dl>
+      {apoio.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-[13px] text-muted-foreground hover:text-foreground w-fit">Mais detalhes</summary>
+          <dl className="space-y-4 mt-3">{apoio.map(([c, r]) => <Texto key={c} rotulo={r} valor={a[c]} />)}</dl>
+        </details>
+      )}
     </div>
   );
 }
@@ -65,6 +103,8 @@ export function EditarAtividade({ a, fluxo, processos, mudar, trocarRaia, apagar
           <div className="grid grid-cols-2 gap-3">{campo("cargo", "Cargo", "linha")}{campo("aprovador", "Quem aprova", "linha")}</div>
           {campo("descricao", "Descrição")}
           {campo("instrucoes", "Como fazer", "texto", 5)}
+          {campo("modelo", "Modelo para copiar", "texto", 5)}
+          {a.modelo?.trim() && <p className="text-xs text-muted-foreground !mt-1">Para separar assunto e texto, use uma linha com ---. Comece cada parte com o título e dois-pontos.</p>}
           <Lista titulo="Conferir (checklist)" adicionar="Item" itens={a.checklist} novo={() => mudar({ checklist: [...a.checklist, ""] }, "chk+")}>
             {a.checklist.map((t, i) => (
               <Linha key={i} remover={() => mudar({ checklist: a.checklist.filter((_, j) => j !== i) }, "chk-")}>
