@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { ChevronRight, Download, Search, X } from "lucide-react";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AppShell } from "@/components/layout/AppShell";
-import { Acao, Aviso, CEL, dataHora, Escolha, Externo, FOCO, LINHA, Numero, Tabela, Titulo } from "@/components/minimal";
+import { Acao, Aviso, CEL, dataHora, Escolha, Externo, FOCO, LINHA, Numero, Tabela, Titulo, TITULO } from "@/components/minimal";
 import { paraRedistribuir, pessoasDaCarteira } from "@/lib/redistribuir";
 import { cn } from "@/lib/utils";
 import { useCarteiraData, type ProjetoCarteira, type Situacao } from "@/hooks/use-carteira-data";
@@ -174,7 +174,7 @@ export default function CarteiraDashboard() {
       <div className="max-w-[1120px] mx-auto pt-4 pb-10 space-y-10">
         <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div>
-            <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">Carteira de projetos</h1>
+            <h1 className={TITULO}>Carteira de projetos</h1>
             <p role="status" className="text-[13px] text-muted-foreground mt-1.5">
               {lidoEm && `Asana, ${dataHora(lidoEm)}`}
             </p>

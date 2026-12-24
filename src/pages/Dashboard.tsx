@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, Download, FileDown, ListChecks, Search } from "lucide-react";
 import type { ClientData, DashboardData } from "@/lib/data-parser";
 import { AppShell } from "@/components/layout/AppShell";
-import { Acao, FOCO, Numero } from "@/components/minimal";
+import { Acao, FOCO, Numero, TITULO } from "@/components/minimal";
 import { AsanaDrawer } from "@/components/dashboard/AsanaDrawer";
 import { PresentationMode } from "@/components/dashboard/PresentationMode";
 import { usePresentationMode } from "@/hooks/use-presentation-mode";
@@ -132,7 +132,7 @@ export function Dashboard({ data, lastUpdated }: { data: DashboardData; lastUpda
       <div className="max-w-[1120px] mx-auto pt-4 pb-10 space-y-10">
         <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div>
-            <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">Clientes recorrentes</h1>
+            <h1 className={TITULO}>Clientes recorrentes</h1>
             <p className="text-[13px] text-muted-foreground mt-1.5">
               {MESES[mes][0].toUpperCase() + MESES[mes].slice(1)}{corrente ? `, dia ${currentDay} de ${totalDays}` : ", mês encerrado"}
               {lastUpdated && `. Atualizado em ${lastUpdated.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`}
