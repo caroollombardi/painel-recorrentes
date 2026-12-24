@@ -44,6 +44,9 @@ const ADMINISTRACAO: ItemNav[] = [
 const CHAVE_MENU = "wsa_menu_recolhido";
 const lerMenu = () => { try { return localStorage.getItem(CHAVE_MENU) === "1"; } catch { return false; } };
 
+/** Sem nome no cadastro, "carolina.l@…" aparece como "Carolina L." */
+const nomeDoEmail = (email: string) => email.split("@")[0].split(/[._-]+/).filter(Boolean).map((p) => p[0].toUpperCase() + p.slice(1) + (p.length === 1 ? "." : "")).join(" ");
+
 export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -75,7 +78,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     : path === "/processos" ? pathname.startsWith(path) && !subitens.some((i) => pathname.startsWith(i.path)) : pathname.startsWith(path));
 
   const email = user?.email ?? "";
-  const nome = String(user?.user_metadata?.name || email.split("@")[0] || "Conta");
+  const nome = String(user?.user_metadata?.name || nomeDoEmail(email) || "Conta");
   const iniciais = (nome.split(/[\s.]+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("") || "?").toUpperCase();
 
   const Conta = ({ recolhida }: { recolhida: boolean }) => (
