@@ -1,14 +1,9 @@
 import { useState, useEffect, useCallback } from "react";
-import { Target, Loader2, Save, Pencil, RotateCcw, BellOff } from "lucide-react";
+import { Loader2, Save, Pencil, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -16,7 +11,6 @@ import { useAuth } from "@/contexts/AuthContext";
 // Tabelas novas ainda fora do types.ts gerado. Apagar quando regerar os tipos.
 const db = supabase as any;
 
-const ACCENT = "#FB7435";
 
 interface Regra {
   cliente_id: string;
@@ -25,7 +19,6 @@ interface Regra {
   threshold_overflow: number | null;
   meta_margem: number | null;
   meta_horas_mes: number | null;
-  alertas_ativos: boolean;
 }
 
 interface Cliente {
@@ -51,7 +44,7 @@ const temPersonalizacao = (r: Regra | null) =>
   !!r && (
     r.threshold_attention !== null || r.threshold_risk !== null ||
     r.threshold_overflow !== null || r.meta_margem !== null ||
-    r.meta_horas_mes !== null || r.alertas_ativos === false
+    r.meta_horas_mes !== null
   );
 
 const vazioParaNulo = (s: string) => {
@@ -75,7 +68,7 @@ export default function MetasAlertasManager() {
   const [alvo, setAlvo] = useState<Cliente | null>(null);
   const [form, setForm] = useState({
     threshold_attention: "", threshold_risk: "", threshold_overflow: "",
-    meta_horas_mes: "", meta_margem: "", alertas_ativos: true,
+    meta_horas_mes: "", meta_margem: "",
   });
 
   const carregar = useCallback(async () => {
@@ -89,7 +82,7 @@ export default function MetasAlertasManager() {
 
       const { data, error } = await db
         .from("clientes")
-        .select("id, nome, ativo, cliente_alertas(cliente_id, threshold_attention, threshold_risk, threshold_overflow, meta_margem, meta_horas_mes, alertas_ativos)")
+        .select("id, nome, ativo, cliente_alertas(cliente_id, threshold_attention, threshold_risk, threshold_overflow, meta_margem, meta_horas_mes)")
         .eq("ativo", true)
         .order("nome");
       if (error) throw error;
@@ -117,7 +110,6 @@ export default function MetasAlertasManager() {
       threshold_overflow: r?.threshold_overflow != null ? String(r.threshold_overflow) : "",
       meta_horas_mes: r?.meta_horas_mes != null ? String(r.meta_horas_mes) : "",
       meta_margem: r?.meta_margem != null ? String(r.meta_margem) : "",
-      alertas_ativos: r?.alertas_ativos ?? true,
     });
     setAberto(true);
   };
@@ -151,7 +143,6 @@ export default function MetasAlertasManager() {
         threshold_overflow: estouro,
         meta_horas_mes: vazioParaNulo(form.meta_horas_mes),
         meta_margem: vazioParaNulo(form.meta_margem),
-        alertas_ativos: form.alertas_ativos,
       }, { onConflict: "cliente_id" });
       if (error) throw error;
 
@@ -193,7 +184,6 @@ export default function MetasAlertasManager() {
   };
 
   const personalizados = clientes.filter(c => temPersonalizacao(regraDe(c)));
-  const silenciados = clientes.filter(c => regraDe(c)?.alertas_ativos === false);
 
   const celula = (proprio: number | null, herdado: number) =>
     proprio !== null
@@ -202,36 +192,12 @@ export default function MetasAlertasManager() {
 
   return (
     <div className="space-y-4">
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Como os limites funcionam</CardTitle>
-          <CardDescription>
-            Todo cliente segue os limites gerais da aba Limites — atenção em {padrao.threshold_attention}%,
-            risco em {padrao.threshold_risk}% e estouro em {padrao.threshold_overflow}% do crédito consumido.
-            Preencha um campo aqui só quando o cliente precisar de uma régua diferente; deixando em branco, ele herda o geral.
-            Valores em cinza são herdados.
-          </CardDescription>
-        </CardHeader>
-        {(personalizados.length > 0 || silenciados.length > 0) && (
-          <CardContent className="pt-0 text-sm text-muted-foreground">
-            {personalizados.length} de {clientes.length} clientes com regra própria
-            {silenciados.length > 0 && `, ${silenciados.length} com alertas desligados`}.
-          </CardContent>
-        )}
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Target className="w-5 h-5" />
-            Metas e alertas por cliente
-          </CardTitle>
-          <CardDescription>
-            Limites de consumo, meta de horas e meta de margem de cada conta.
-          </CardDescription>
-        </CardHeader>
-
-        <CardContent>
+      <p className="text-[13px] text-muted-foreground max-w-[75ch]">
+        Preencha só o cliente que precisa de um limite diferente do geral. Em cinza, o que vem do geral.
+        {personalizados.length > 0 && ` ${personalizados.length} de ${clientes.length} clientes têm regra própria.`}
+      </p>
+      <section>
+        <div>
           {loading ? (
             <div className="flex items-center justify-center py-12 gap-2 text-muted-foreground">
               <Loader2 className="w-5 h-5 animate-spin" />
@@ -242,17 +208,17 @@ export default function MetasAlertasManager() {
               Nenhum cliente ativo. Cadastre na aba Clientes primeiro.
             </div>
           ) : (
-            <div className="rounded-lg border border-border overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/50">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-[13px]">
+                <thead className="text-xs text-muted-foreground">
                   <tr>
-                    <th className="text-left px-4 py-3 font-medium">Cliente</th>
-                    <th className="text-right px-4 py-3 font-medium">Atenção</th>
-                    <th className="text-right px-4 py-3 font-medium">Risco</th>
-                    <th className="text-right px-4 py-3 font-medium">Estouro</th>
-                    <th className="text-right px-4 py-3 font-medium">Meta de horas</th>
-                    <th className="text-right px-4 py-3 font-medium">Meta de margem</th>
-                    <th className="px-4 py-3 w-28" />
+                    <th className="text-left pr-4 py-2 font-normal whitespace-nowrap">Cliente</th>
+                    <th className="text-right pr-4 py-2 font-normal whitespace-nowrap">Atenção</th>
+                    <th className="text-right pr-4 py-2 font-normal whitespace-nowrap">Risco</th>
+                    <th className="text-right pr-4 py-2 font-normal whitespace-nowrap">Estouro</th>
+                    <th className="text-right pr-4 py-2 font-normal whitespace-nowrap">Meta de horas</th>
+                    <th className="text-right pr-4 py-2 font-normal whitespace-nowrap">Meta de margem</th>
+                    <th className="pr-4 py-2.5 w-28" />
                   </tr>
                 </thead>
                 <tbody>
@@ -260,27 +226,21 @@ export default function MetasAlertasManager() {
                     const r = regraDe(c);
                     const proprio = temPersonalizacao(r);
                     return (
-                      <tr key={c.id} className="border-t border-border hover:bg-muted/30 transition-colors">
-                        <td className="px-4 py-3">
+                      <tr key={c.id} className="border-t border-border/60">
+                        <td className="pr-4 py-2.5">
                           <span className="font-medium">{c.nome}</span>
-                          {proprio && <Badge variant="outline" className="ml-2">regra própria</Badge>}
-                          {r?.alertas_ativos === false && (
-                            <Badge variant="secondary" className="ml-2">
-                              <BellOff className="w-3 h-3 mr-1" />
-                              alertas off
-                            </Badge>
-                          )}
+                          {proprio && <span className="ml-2 text-xs text-muted-foreground">regra própria</span>}
                         </td>
-                        <td className="px-4 py-3 text-right">{celula(r?.threshold_attention ?? null, padrao.threshold_attention)}</td>
-                        <td className="px-4 py-3 text-right">{celula(r?.threshold_risk ?? null, padrao.threshold_risk)}</td>
-                        <td className="px-4 py-3 text-right">{celula(r?.threshold_overflow ?? null, padrao.threshold_overflow)}</td>
-                        <td className="px-4 py-3 text-right text-muted-foreground">
+                        <td className="pr-4 py-2.5 text-right">{celula(r?.threshold_attention ?? null, padrao.threshold_attention)}</td>
+                        <td className="pr-4 py-2.5 text-right">{celula(r?.threshold_risk ?? null, padrao.threshold_risk)}</td>
+                        <td className="pr-4 py-2.5 text-right">{celula(r?.threshold_overflow ?? null, padrao.threshold_overflow)}</td>
+                        <td className="pr-4 py-2.5 text-right text-muted-foreground">
                           {r?.meta_horas_mes != null ? `${r.meta_horas_mes}h` : "—"}
                         </td>
-                        <td className="px-4 py-3 text-right text-muted-foreground">
+                        <td className="pr-4 py-2.5 text-right text-muted-foreground">
                           {r?.meta_margem != null ? `${r.meta_margem}%` : "—"}
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="pr-4 py-2.5">
                           {podeGerir && (
                             <div className="flex items-center gap-1 justify-end">
                               <Button variant="ghost" size="icon" onClick={() => abrirEdicao(c)} aria-label={`Editar regras de ${c.nome}`}>
@@ -306,8 +266,8 @@ export default function MetasAlertasManager() {
               </table>
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
       <Dialog open={aberto} onOpenChange={setAberto}>
         <DialogContent className="max-w-lg">
@@ -371,24 +331,11 @@ export default function MetasAlertasManager() {
                 <p className="text-xs text-muted-foreground">Margem alvo entre o que é pago e o custo das horas.</p>
               </div>
             </div>
-
-            <div className="flex items-center justify-between rounded-md border border-border p-3">
-              <div>
-                <Label htmlFor="ma-ativos">Receber alertas deste cliente</Label>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Desligar silencia as notificações sem apagar os limites.
-                </p>
-              </div>
-              <Switch
-                id="ma-ativos" checked={form.alertas_ativos}
-                onCheckedChange={v => setForm(f => ({ ...f, alertas_ativos: v }))}
-              />
-            </div>
           </div>
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setAberto(false)}>Cancelar</Button>
-            <Button onClick={salvar} style={{ backgroundColor: ACCENT }} disabled={saving}>
+            <Button onClick={salvar} disabled={saving}>
               {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
               {saving ? "Salvando..." : "Salvar regras"}
             </Button>
