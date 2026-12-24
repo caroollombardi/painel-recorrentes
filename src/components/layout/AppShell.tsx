@@ -2,7 +2,7 @@ import { ReactNode, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
   Home, Users, Filter as FunnelIcon, Settings as SettingsIcon,
-  UsersRound, PanelLeftClose, PanelLeft, Menu, X, Gauge, FileCheck2, FolderKanban, Moon, Sun, LogOut, Workflow, Network, Library, SlidersHorizontal,
+  UsersRound, PanelLeftClose, PanelLeft, Menu, X, Gauge, FileCheck2, FolderKanban, Moon, Sun, LogOut, Workflow, Network, Library, SlidersHorizontal, TrendingUp,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
@@ -31,6 +31,7 @@ const NAVEGACAO: ItemNav[] = [
 const PROCESSOS: ItemNav[] = [
   { label: "Cadeia de valor", icon: Network, path: "/processos/cadeia" },
   { label: "Biblioteca", icon: Library, path: "/processos/biblioteca" },
+  { label: "Indicadores", icon: TrendingUp, path: "/processos/indicadores" },
   { label: "Estrutura", icon: SlidersHorizontal, path: "/processos/estrutura", restrito: "gestao" },
 ];
 
