@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FileText, Upload } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Acao } from "@/components/minimal";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
@@ -61,21 +61,15 @@ export function PopAnexo({ area, titulo }: { area: string; titulo: string }) {
   if (!existe && !podeAnexar) return null;
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-5">
       {existe && (
-        <Button variant="outline" size="sm" onClick={abrir}
-          title={atualizadoEm ? `Atualizado em ${atualizadoEm.toLocaleDateString("pt-BR")}` : undefined}>
-          <FileText className="w-4 h-4 mr-2" />Ver POP
-        </Button>
+        <span title={atualizadoEm ? `Atualizado em ${atualizadoEm.toLocaleDateString("pt-BR")}` : undefined}><Acao icone={FileText} onClick={abrir}>Ver POP</Acao></span>
       )}
       {podeAnexar && (
         <>
           <input ref={campo} type="file" accept="application/pdf" className="hidden"
             onChange={(e) => anexar(e.target.files?.[0])} />
-          <Button variant="ghost" size="sm" disabled={enviando} onClick={() => campo.current?.click()}>
-            <Upload className="w-4 h-4 mr-2" />
-            {enviando ? "Enviando…" : existe ? "Substituir POP" : "Anexar POP"}
-          </Button>
+          <Acao icone={Upload} disabled={enviando} onClick={() => campo.current?.click()}>{enviando ? "Enviando…" : existe ? "Substituir POP" : "Anexar POP"}</Acao>
         </>
       )}
     </div>

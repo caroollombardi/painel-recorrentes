@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ExternalLink } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { PopAnexo } from "@/components/indicadores/PopAnexo";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
+import { Escolha, Externo, Titulo } from "@/components/minimal";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Input } from "@/components/ui/input";
 
@@ -279,7 +277,7 @@ function Barras({ valores, fmt, max, rotulos, destaque }: {
         <div key={i} className="flex-1 h-full flex flex-col justify-end items-center gap-1">
           <span className="text-[9px] tabular-nums text-muted-foreground">{v == null ? "" : fmt(v)}</span>
           <div
-            className={cn("w-full rounded-t-sm", i === destaque ? "bg-primary" : "bg-muted")}
+            className={cn("w-full", i === destaque ? "bg-foreground/70" : "bg-foreground/15")}
             style={{ height: `${v == null ? 0 : Math.max(4, (v / teto) * 100)}%` }}
           />
           <span className="text-[9px] text-muted-foreground">{rotulos[i]}</span>
@@ -294,17 +292,17 @@ function Indicador({ codigo, nome, valor, detalhe, nota, alerta, className, chil
   className?: string; children?: React.ReactNode;
 }) {
   return (
-    <section className={cn("bg-card p-5 flex flex-col", className)}>
+    <section className={cn("flex flex-col min-w-0", className)}>
       <div className="flex items-baseline gap-2">
-        <span className="text-[11px] font-semibold text-primary">{codigo}</span>
-        <h3 className="text-sm font-medium text-foreground">{nome}</h3>
+        <span className="text-[11px] text-muted-foreground">{codigo}</span>
+        <h3 className="text-sm font-display font-semibold text-foreground">{nome}</h3>
       </div>
-      <div className={cn("text-[34px] font-display font-semibold tabular-nums leading-none tracking-tight mt-3", alerta && "text-destructive")}>
+      <div className={cn("text-[28px] font-display font-semibold tabular-nums leading-none tracking-tight mt-3", alerta && "text-destructive dark:text-red-400")}>
         {valor}
       </div>
       <p className="text-[13px] text-muted-foreground mt-1.5">{detalhe}</p>
       {children}
-      {nota && <p className="text-xs text-muted-foreground mt-3 leading-relaxed">{nota}</p>}
+      {nota && <details className="text-xs text-muted-foreground mt-3"><summary className="cursor-pointer w-fit hover:text-foreground">Como é contado</summary><p className="mt-1.5 leading-relaxed">{nota}</p></details>}
     </section>
   );
 }
@@ -315,19 +313,14 @@ function Lista<T>({ titulo, vazio, itens, rotulo, url, detalhe, chave }: {
 }) {
   return (
     <section className="space-y-2">
-      <h3 className="text-sm font-medium text-foreground">{titulo}</h3>
+      <Titulo>{titulo}</Titulo>
       {itens.length === 0 ? (
         <p className="text-sm text-muted-foreground">{vazio}</p>
       ) : (
-        <ul className="border-t border-border">
+        <ul className="border-t border-border max-h-[360px] overflow-y-auto">
           {itens.map((d) => (
-            <li key={chave(d)} className="py-2.5 border-b border-border">
-              {url(d) ? (
-                <a href={url(d)!} target="_blank" rel="noreferrer"
-                  className="text-sm text-foreground hover:underline inline-flex items-center gap-1">
-                  {rotulo(d)}<ExternalLink className="w-3 h-3 text-muted-foreground" />
-                </a>
-              ) : <span className="text-sm text-foreground">{rotulo(d)}</span>}
+            <li key={chave(d)} className="py-2.5 border-b border-border/60 text-[13px]">
+              <Externo href={url(d)}>{rotulo(d)}</Externo>
               <p className="text-xs text-muted-foreground mt-0.5">{detalhe(d)}</p>
             </li>
           ))}
@@ -493,39 +486,21 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
   const naTabela = doAno.filter((p) => passaFiltro(p, filtro));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-10">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-display font-semibold text-foreground">Societário</h2>
-          <p className="text-sm text-muted-foreground mt-0.5">
+          <p className="text-[13px] text-muted-foreground">
             Fluxo de cliente novo: do kickoff ao encerramento. Marcos lidos do nome das tarefas no Asana.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
           <PopAnexo area="societario" titulo="Fluxo de Societário" />
-          <Select value={tipo} onValueChange={(v) => setTipo(v as FiltroTipo)}>
-            <SelectTrigger className="w-[190px]" aria-label="Tipo de projeto"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todos os projetos</SelectItem>
-              <SelectItem value="completo">Fluxo completo (cliente novo)</SelectItem>
-              <SelectItem value="sem_kickoff">Sem kickoff (pontual)</SelectItem>
-            </SelectContent>
-          </Select>
-          <Select value={preset} onValueChange={(v) => escolherPreset(v as Preset)}>
-            <SelectTrigger className="w-[170px]" aria-label="Período"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ano">Este ano</SelectItem>
-              <SelectItem value="12m">Últimos 12 meses</SelectItem>
-              <SelectItem value="6m">Últimos 6 meses</SelectItem>
-              <SelectItem value="3m">Últimos 3 meses</SelectItem>
-              <SelectItem value="mes">Este mês</SelectItem>
-              {[1, 2].map((n) => {
-                const a = hoje.getFullYear() - n;
-                return <SelectItem key={a} value={`ano-${a}`}>{a}</SelectItem>;
-              })}
-              <SelectItem value="personalizado">Personalizado</SelectItem>
-            </SelectContent>
-          </Select>
+          <Escolha rotulo="Tipo de projeto" valor={tipo === "todos" ? "" : tipo} onChange={(v) => setTipo((v || "todos") as FiltroTipo)} vazio="Todos os projetos"
+            opcoes={[["completo", "Fluxo completo (cliente novo)"], ["sem_kickoff", "Sem kickoff (pontual)"]]} />
+          <Escolha rotulo="Período" semVazio valor={preset} onChange={(v) => escolherPreset(v as Preset)}
+            opcoes={[["ano", "Este ano"], ["12m", "Últimos 12 meses"], ["6m", "Últimos 6 meses"], ["3m", "Últimos 3 meses"], ["mes", "Este mês"],
+              ...[1, 2].map((n) => [`ano-${hoje.getFullYear() - n}`, String(hoje.getFullYear() - n)] as [string, string]), ["personalizado", "Personalizado"]]} />
+          {preset === "personalizado" && (
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Input type="date" value={de} max={ate} onChange={(e) => mudarData("de", e.target.value)}
               className="h-9 w-[140px] text-xs" aria-label="De" />
@@ -533,6 +508,7 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
             <Input type="date" value={ate} min={de} onChange={(e) => mudarData("ate", e.target.value)}
               className="h-9 w-[140px] text-xs" aria-label="Até" />
           </div>
+          )}
         </div>
       </div>
 
@@ -546,11 +522,11 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
       {estado === "ok" && (
         <>
           {radar && radar.length > 0 && (
-            <section className="border border-destructive/40 bg-destructive/5 rounded-lg">
+            <section className="border-l-2 border-destructive">
               <button type="button" onClick={() => setVerRadar((v) => !v)}
                 className="w-full flex items-start justify-between gap-3 px-4 py-3 text-left">
                 <span>
-                  <span className="text-sm font-medium text-destructive">
+                  <span className="text-sm font-medium text-foreground">
                     {plural(radar.length, "projeto parece ser de Societário mas está fora do time", "projetos parecem ser de Societário mas estão fora do time")} WSA - SOCIETÁRIO
                   </span>
                   <span className="block text-xs text-muted-foreground mt-0.5">
@@ -560,14 +536,10 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
                 <ChevronDown className={cn("w-4 h-4 mt-0.5 shrink-0 transition-transform", verRadar && "rotate-180")} />
               </button>
               {verRadar && (
-                <ul className="border-t border-destructive/20">
+                <ul className="">
                   {radar.map((r) => (
-                    <li key={r.projeto_gid} className="px-4 py-2.5 border-b border-destructive/10 last:border-0">
-                      {r.url ? (
-                        <a href={r.url} target="_blank" rel="noreferrer" className="text-sm text-foreground hover:underline inline-flex items-center gap-1">
-                          {nome(r)}<ExternalLink className="w-3 h-3 text-muted-foreground" />
-                        </a>
-                      ) : <span className="text-sm text-foreground">{nome(r)}</span>}
+                    <li key={r.projeto_gid} className="px-4 py-2.5 ">
+                      <Externo href={r.url}>{nome(r)}</Externo>
                       <p className="text-xs text-muted-foreground mt-0.5">
                         {[
                           r.time_nome ? `time: ${r.time_nome}` : "sem time de área",
@@ -583,7 +555,7 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
             </section>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-px bg-border border border-border rounded-lg overflow-hidden">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-12 gap-y-12">
             <Indicador codigo="S0" nome="Aderência ao fluxo" className="md:col-span-2 xl:col-span-3"
               alerta={ader.pct != null && ader.pct < 70}
               valor={ader.pct == null ? "—" : (
@@ -622,8 +594,8 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
                         <span className="text-foreground">{m.rotulo}</span>
                         <span className="tabular-nums text-muted-foreground">{m.total ? `${m.ok}/${m.total}` : "—"}</span>
                       </div>
-                      <div className="h-1.5 rounded-full bg-muted mt-1.5 overflow-hidden">
-                        <div className={cn("h-full rounded-full", m.total && m.ok / m.total < 0.7 ? "bg-destructive" : "bg-primary")}
+                      <div className="h-1.5 mt-1.5">
+                        <div className={cn("h-full", m.total && m.ok / m.total < 0.7 ? "bg-destructive dark:bg-red-400" : "bg-foreground/20")}
                           style={{ width: `${m.total ? (100 * m.ok) / m.total : 0}%` }} />
                       </div>
                     </div>
@@ -773,7 +745,7 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
             </Indicador>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-10">
             <Lista<Projeto>
               titulo="Projetos parados há mais de 10 dias úteis"
               vazio="Nenhum projeto parado."
@@ -794,19 +766,18 @@ export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
             />
           </div>
 
-          <section className="border border-border rounded-lg">
+          <section>
             <button type="button" onClick={() => setVerTodos((v) => !v)}
-              className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-foreground">
+              className="w-full flex items-center justify-between py-2 text-sm font-display font-semibold text-foreground">
               Marcos por projeto ({filtro === "todos" ? doAno.length : `${naTabela.length} de ${doAno.length}`})
               <ChevronDown className={cn("w-4 h-4 transition-transform", verTodos && "rotate-180")} />
             </button>
-            <div className="flex flex-wrap gap-1.5 px-4 pb-3" role="group" aria-label="Filtrar projetos">
+            <div className="flex flex-wrap gap-x-6 gap-y-1 pb-3" role="group" aria-label="Filtrar projetos">
               {FILTROS.map((f) => {
                 const n = doAno.filter((p) => passaFiltro(p, f.valor)).length;
                 return (
                   <button key={f.valor} type="button" onClick={() => escolherFiltro(f.valor)} aria-pressed={filtro === f.valor}
-                    className={cn("h-7 px-2.5 rounded-full border text-xs transition-colors",
-                      filtro === f.valor ? "bg-primary text-primary-foreground border-primary" : "border-border text-muted-foreground hover:text-foreground")}>
+                    className={cn("text-[13px] pb-1 border-b-2 transition-colors", filtro === f.valor ? "font-semibold text-foreground border-primary" : "text-muted-foreground border-transparent hover:text-foreground")}>
                     {f.rotulo} <span className="tabular-nums opacity-70">{n}</span>
                   </button>
                 );

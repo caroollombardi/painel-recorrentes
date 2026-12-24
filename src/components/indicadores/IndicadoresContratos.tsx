@@ -1,11 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { ExternalLink } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { PopAnexo } from "@/components/indicadores/PopAnexo";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
+import { Escolha, Externo, Titulo } from "@/components/minimal";
 
 // Indicadores da área de Contratos. Os números vêm das views
 // vw_indicadores_contratos_mensal, vw_contratos_demandas e vw_contratos_projetos (Supabase),
@@ -94,7 +91,7 @@ function Tendencia({ serie, campo, mes, max, fmt }: {
           <div key={s.mes} className="flex-1 h-full flex flex-col justify-end items-center gap-1">
             <span className="text-[10px] tabular-nums text-muted-foreground">{v == null ? "" : fmt(v)}</span>
             <div
-              className={cn("w-full rounded-t-sm", s.mes === mes ? "bg-primary" : "bg-muted")}
+              className={cn("w-full", s.mes === mes ? "bg-foreground/70" : "bg-foreground/15")}
               style={{ height: `${v == null ? 0 : Math.max(4, (Number(v) / teto) * 100)}%` }}
             />
             <span className="text-[10px] text-muted-foreground">{fmtMes(s.mes).slice(0, 3)}</span>
@@ -109,15 +106,15 @@ function Indicador({ codigo, nome, valor, detalhe, nota, className, children }: 
   codigo: string; nome: string; valor: string; detalhe: string; nota?: string | null; className?: string; children: React.ReactNode;
 }) {
   return (
-    <section className={cn("bg-card p-5 flex flex-col", className)}>
+    <section className={cn("flex flex-col min-w-0", className)}>
       <div className="flex items-baseline gap-2">
-        <span className="text-[11px] font-semibold text-primary">{codigo}</span>
-        <h3 className="text-sm font-medium text-foreground">{nome}</h3>
+        <span className="text-[11px] text-muted-foreground">{codigo}</span>
+        <h3 className="text-sm font-display font-semibold text-foreground">{nome}</h3>
       </div>
-      <p className="text-[34px] font-display font-semibold tabular-nums leading-none tracking-tight mt-3">{valor}</p>
+      <p className="text-[28px] font-display font-semibold tabular-nums leading-none tracking-tight mt-3">{valor}</p>
       <p className="text-[13px] text-muted-foreground mt-1.5">{detalhe}</p>
       {children}
-      {nota && <p className="text-xs text-muted-foreground mt-3 leading-relaxed">{nota}</p>}
+      {nota && <details className="text-xs text-muted-foreground mt-3"><summary className="cursor-pointer w-fit hover:text-foreground">Como é contado</summary><p className="mt-1.5 leading-relaxed">{nota}</p></details>}
     </section>
   );
 }
@@ -127,19 +124,14 @@ function ListaEntregas<T extends { nome: string; url: string | null }>({ titulo,
 }) {
   return (
     <section className="space-y-2">
-      <h3 className="text-sm font-medium text-foreground">{titulo}</h3>
+      <Titulo>{titulo}</Titulo>
       {itens.length === 0 ? (
         <p className="text-sm text-muted-foreground">{vazio}</p>
       ) : (
-        <ul className="border-t border-border">
+        <ul className="border-t border-border max-h-[360px] overflow-y-auto">
           {itens.map((d) => (
-            <li key={chave(d)} className="py-2.5 border-b border-border">
-              {d.url ? (
-                <a href={d.url} target="_blank" rel="noreferrer"
-                  className="text-sm text-foreground hover:underline inline-flex items-center gap-1">
-                  {d.nome}<ExternalLink className="w-3 h-3 text-muted-foreground" />
-                </a>
-              ) : <span className="text-sm text-foreground">{d.nome}</span>}
+            <li key={chave(d)} className="py-2.5 border-b border-border/60 text-[13px]">
+              <Externo href={d.url}>{d.nome}</Externo>
               <p className="text-xs text-muted-foreground mt-0.5">{detalhe(d)}</p>
             </li>
           ))}
@@ -240,22 +232,16 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
     .sort((a, b) => (b.dias_uteis_em_aberto ?? 0) - (a.dias_uteis_em_aberto ?? 0));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-10">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-display font-semibold text-foreground">Contratos</h2>
-          <p className="text-sm text-muted-foreground mt-0.5">
+          <p className="text-[13px] text-muted-foreground">
             Prazo de {SLA_PADRAO} dias úteis da abertura à conclusão da tarefa de entrega; due diligence da Makasí, 7
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
           <PopAnexo area="contratos" titulo="Registro da entrega externa no Asana" />
-          <Select value={mes} onValueChange={setMes}>
-            <SelectTrigger className="w-[120px]" aria-label="Mês"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {opcoesMes.map((o) => <SelectItem key={o} value={o}>{fmtMes(o)}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <Escolha rotulo="Mês" semVazio valor={mes} onChange={setMes} opcoes={opcoesMes.map((o) => [o, fmtMes(o)])} />
         </div>
       </div>
 
@@ -268,11 +254,11 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
 
       {estado === "ok" && (
         <>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-px bg-border border border-border rounded-lg overflow-hidden">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-12 gap-y-12">
             <Indicador codigo="C1" nome="Entregas dentro de 5 dias úteis" valor={pct(atual.c1_pct_no_prazo)}
               detalhe={atual.entregas ? `${atual.entregas_no_prazo} de ${atual.entregas} entregas` : "Nenhuma entrega no mês"}>
               {entreguesNoMes.length > 0 && (
-                <div className="mt-3 rounded-md bg-muted/50 px-3 py-2">
+                <div className="mt-3">
                   <p className="text-[11px] text-muted-foreground">Dentro do prazo agendado no Asana</p>
                   <p className="text-sm font-semibold tabular-nums text-foreground">
                     {dentroDaAgenda} de {entreguesNoMes.length} entregas
@@ -326,8 +312,7 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
               <Tendencia serie={serie} campo="c4_media_dias_uteis_aberto" mes={mes} fmt={(v) => dias(v)} />
             </Indicador>
 
-            <Indicador codigo="C5" nome="Entregas externas" className="md:col-span-2 xl:col-span-1"
-              valor={num(atual.entregas)}
+            <Indicador codigo="C5" nome="Entregas externas" valor={num(atual.entregas)}
               detalhe={atual.entregas
                 ? `concluídas em ${fmtMes(mes)} · ${plural(projetosComEntrega, "projeto", "projetos")}`
                 : "Nenhuma entrega concluída no mês"}
@@ -337,7 +322,7 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
               ].filter(Boolean).join(" ")}>
               <Tendencia serie={serie} campo="entregas" mes={mes} fmt={(v) => num(v)} />
               {entreguesNoMes.length > 0 && (
-                <div className="mt-4 pt-3 border-t border-border">
+                <div className="mt-4">
                   <p className="text-[11px] font-medium text-muted-foreground mb-2">Por pessoa em {fmtMes(mes)}</p>
                   {responsaveis === null && <p className="text-xs text-muted-foreground">Carregando…</p>}
                   {responsaveis === "erro" && <p className="text-xs text-muted-foreground">Não foi possível ler os responsáveis.</p>}
@@ -348,8 +333,8 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
                           <span className="truncate text-foreground">{nome}</span>
                           <span className="tabular-nums text-muted-foreground">{n}</span>
                         </div>
-                        <div className="h-1 mt-1 rounded-full bg-muted overflow-hidden">
-                          <div className="h-full bg-primary" style={{ width: `${(n / topoPessoa) * 100}%` }} />
+                        <div className="h-1 mt-1">
+                          <div className="h-full bg-foreground/20" style={{ width: `${(n / topoPessoa) * 100}%` }} />
                         </div>
                       </li>
                     ))}
@@ -359,7 +344,7 @@ export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
             </Indicador>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-x-12 gap-y-10">
             <ListaEntregas
               titulo={`Entregues depois de 5 dias úteis em ${fmtMes(mes)}`}
               vazio="Nenhuma entrega passou de 5 dias úteis neste mês."
