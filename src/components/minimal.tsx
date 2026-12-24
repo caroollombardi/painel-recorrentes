@@ -12,6 +12,9 @@ import { cn } from "@/lib/utils";
 
 export const FOCO = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-4 focus-visible:ring-offset-background rounded-sm";
 
+/** Título das telas: a letra de destaque do manual da marca. */
+export const TITULO = "font-marca italic font-normal text-[34px] leading-[1.15] tracking-[-0.01em] text-foreground";
+
 export function Titulo({ children }: { children: React.ReactNode }) {
   return <h2 className="text-sm font-display font-semibold text-foreground">{children}</h2>;
 }
@@ -99,7 +102,7 @@ export function Pagina({ titulo, caminho, apoio, acoes, children }: {
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div>
           {caminho && <div className="mb-3">{caminho}</div>}
-          <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">{titulo}</h1>
+          <h1 className={TITULO}>{titulo}</h1>
           {apoio && <p role="status" className="text-[13px] text-muted-foreground mt-1.5">{apoio}</p>}
         </div>
         {acoes && <div className="flex flex-wrap items-center gap-x-5 gap-y-1">{acoes}</div>}
