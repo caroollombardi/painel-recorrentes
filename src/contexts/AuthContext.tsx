@@ -85,6 +85,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Defer role fetching to avoid deadlock
         if (newSession?.user) {
           const id = newSession.user.id;
+          // Sem isto, por um instante haveria usuário sem perfil e a rota mandaria para o início
+          if (usuarioDosPerfis.current !== id) setRolesCarregados(false);
           setTimeout(() => { carregarPerfis(id); }, 0);
         } else {
           limparPerfis();
