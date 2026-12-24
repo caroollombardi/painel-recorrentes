@@ -102,9 +102,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const feitas: TarefaFeita[] = [], previstas: TarefaPrevista[] = [];
     const ler = async (p: any) => {
       const tarefas = await todas(`/projects/${p.gid}/tasks?completed_since=${encodeURIComponent(new Date(inicio).toISOString())}` +
-        "&opt_fields=name,completed,completed_at,due_on,actual_time_minutes,assignee.name,custom_fields.name,custom_fields.display_value,custom_fields.number_value", pat);
+        "&opt_fields=name,completed,completed_at,due_on,actual_time_minutes,assignee.name,completed_by.name,custom_fields.name,custom_fields.display_value,custom_fields.number_value", pat);
       for (const t of tarefas.filter(ehMensal)) for (const cliente of p.clientes) {
-        const base = { taskId: t.gid, taskName: t.name, cliente, pessoa: t.assignee?.name?.trim() ?? "" };
+        // Quem sai do Asana some do campo responsável das tarefas antigas: nesse caso vale quem concluiu
+        const pessoa = (t.assignee?.name ?? (t.completed ? t.completed_by?.name : null) ?? "").trim();
+        const base = { taskId: t.gid, taskName: t.name, cliente, pessoa };
         if (t.completed) {
           if (t.actual_time_minutes > 0 && diaSP(t.completed_at).startsWith(mes)) feitas.push({ ...base, minutos: t.actual_time_minutes, concluidaEm: t.completed_at });
         } else if (corrente && t.due_on?.startsWith(mes)) previstas.push({ ...base, minutos: estimativa(t), prazo: t.due_on });
@@ -138,8 +140,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Mês passado: nunca troca um retrato por outro incompleto
     if (!corrente && falhas.length) return res.status(200).json({ ...resumo, ok: false, erro: "O Asana não devolveu todos os projetos. O histórico foi mantido." });
-    if (!corrente && gravado && dados.totalHoras < Number(gravado.total_horas) * 0.95 && !req.query.forcar) {
-      return res.status(200).json({ ...resumo, mantido: true, motivo: "A nova leitura tem menos horas do que o histórico. O histórico foi mantido." });
+    const perde = (novo: number, antigo: unknown) => novo < Number(antigo) * 0.95;
+    if (!corrente && gravado && (perde(dados.totalHoras, gravado.total_horas) || perde(dados.totalValor, gravado.total_valor)) && !req.query.forcar) {
+      return res.status(200).json({ ...resumo, mantido: true, motivo: "A nova leitura tem menos horas ou menos valor do que o histórico. O histórico foi mantido." });
     }
 
     // Mês corrente: leitura com falha não substitui uma mais completa do mesmo mês
