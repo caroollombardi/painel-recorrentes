@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Archive, ArchiveRestore, Check, Copy, Download, Pencil, PenLine, Plus, Send, Star, Trash2, Undo2, X } from "lucide-react";
-import { Abas, Acao, Aviso, Escolha, Externo, Pagina, Titulo } from "@/components/minimal";
+import { Abas, Acao, Aviso, Escolha, Externo, Pagina, Titulo, TITULO } from "@/components/minimal";
 import { dataBR, Migalhas, NovoProcesso, opcoesMacro, revisaoVencida, Selecao, TelaHub, textoStatus } from "@/components/processos/comum";
 import { Diagrama, baixarImagem, type AcoesDiagrama } from "@/components/processos/Diagrama";
 import { LerAtividade } from "@/components/processos/PainelAtividade";
@@ -68,7 +68,7 @@ export default function ProcessoPagina() {
             <Migalhas itens={[["Processos", "/processos"], ...(p.macro ? [[p.macro.nome, `/processos/cadeia?macro=${p.macro.id}`] as [string, string]] : []), ...(pai ? [[pai.nome, `/processos/${pai.id}`] as [string, string]] : []), [p.codigo]]} />
             <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
               <div className="min-w-0">
-                <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">{p.nome}</h1>
+                <h1 className={TITULO}>{p.nome}</h1>
                 <p className="text-[13px] text-muted-foreground mt-1.5">{[p.area?.nome, p.responsavel?.nome ?? "sem responsável", `${textoStatus(p)}${p.vigente && !p.arquivado_em ? ` (versão ${p.vigente.numero})` : ""}`, versao && `atualizado em ${dataBR(versao.atualizado_em)}`].filter(Boolean).join(" · ")}</p>
               </div>
               <div className="flex flex-wrap items-center gap-x-5">
