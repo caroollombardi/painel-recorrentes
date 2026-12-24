@@ -54,6 +54,7 @@ describe("rota de sincronização", () => {
       if (url.includes("/auth/v1/user")) return perfil ? ok({ id: "eu" }) : new Response("", { status: 401 });
       if (url.includes("user_roles")) return ok([{ role: perfil }]);
       if (init.method) { escritas.push({ url, metodo: init.method, corpo: init.body ? JSON.parse(init.body) : null }); return new Response(null, { status: 201 }); }
+      if (url.includes("dashboard_data?select")) return ok([]);
       if (url.includes("/equipe?")) return ok([{ nome: "Bia Saiu", apelidos: [], ativo: false }]);
       if (url.includes("carteira_projetos?select=projeto_gid")) return ok([{ projeto_gid: "velho", sincronizado_em: "2026-01-01T00:00:00+00:00" }]);
       if (url.includes("carteira_projetos?select=*")) return ok(escritas[0]?.corpo ?? []);
@@ -77,6 +78,7 @@ describe("rota de sincronização", () => {
     expect(escritas[0].corpo.map((l: any) => [l.cliente, l.demanda, l.fora_portfolio]).sort()).toEqual([["ACME", "Contrato X", false], ["NOVO", "Vesting", true]]);
     expect(escritas[0].corpo[0]).toMatchObject({ situacao: "atrasado", com_quem_saiu: true, dono_saiu: false });
     expect(escritas.find((e) => e.metodo === "DELETE")!.url).toContain("in.(velho)");
+    expect(escritas.find((e) => e.corpo?.file_name === "__carteira_avancos__")!.corpo.data).toEqual({ 1: null, 3: null });
     expect(escritas.at(-1)!.corpo[0]).toMatchObject({ abertos: 2, atrasados: 2 });
   });
   it("recusa quem não está logado e o perfil indicadores", async () => {
