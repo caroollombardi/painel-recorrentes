@@ -13,6 +13,8 @@ interface AuthContextType {
   isLoading: boolean;
   /** true quando já sabemos os perfis do usuário logado (evita mostrar tela antes da hora). */
   rolesCarregados: boolean;
+  /** true para quem foi desativado em Usuários: não vê nenhuma tela. */
+  desativado: boolean;
   /** true para quem tem só o perfil "indicadores": vê apenas a tela de Indicadores por área. */
   somenteIndicadores: boolean;
   hasRole: (role: AppRole) => boolean;
@@ -29,6 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [roles, setRoles] = useState<AppRole[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [rolesCarregados, setRolesCarregados] = useState(false);
+  const [desativado, setDesativado] = useState(false);
   // Usuário cujos perfis já foram buscados; renovação de token não dispara nova busca.
   const usuarioDosPerfis = useRef<string | null>(null);
 
@@ -55,8 +58,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (usuarioDosPerfis.current === userId) return;
     usuarioDosPerfis.current = userId;
     setRolesCarregados(false);
-    const fetched = await fetchUserRoles(userId);
+    const [fetched, perfil] = await Promise.all([
+      fetchUserRoles(userId),
+      supabase.from('profiles').select('is_active').eq('user_id', userId).maybeSingle(),
+    ]);
     if (usuarioDosPerfis.current !== userId) return; // trocou de usuário no meio
+    setDesativado(perfil.data?.is_active === false);
     setRoles(fetched);
     setRolesCarregados(true);
   };
@@ -64,6 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const limparPerfis = () => {
     usuarioDosPerfis.current = null;
     setRoles([]);
+    setDesativado(false);
     setRolesCarregados(true);
   };
 
@@ -159,6 +167,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isAdmin: roles.includes('admin'),
     isLoading,
     rolesCarregados,
+    desativado,
     somenteIndicadores: roles.length > 0 && roles.every(r => r === 'indicadores'),
     hasRole,
     signIn,
