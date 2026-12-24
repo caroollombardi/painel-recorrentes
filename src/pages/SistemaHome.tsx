@@ -12,6 +12,7 @@ import { useRegistrosData } from "@/hooks/use-registros-data";
 import { useMonthlySnapshots } from "@/hooks/use-monthly-snapshots";
 import { supabase } from "@/integrations/supabase/client";
 import { DashboardData } from "@/lib/data-parser";
+import { mesDosDados } from "@/lib/month-progress";
 import { responderPergunta } from "@/lib/assistant-rules";
 import { dadosParaIA } from "@/lib/assistente-dados";
 
@@ -128,17 +129,14 @@ export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeP
   }), [prospeccaoData]);
 
   // Mês anterior fechado, para dar régua aos números do mês corrente.
+  // Na virada, até a primeira atualização, os números ainda são do mês que passou.
+  const { chave: mesChave, ano: mesAno, indice: mesIndice, corrente } = mesDosDados(dashboardData?.mes, lastUpdated);
   const mesAnterior = useMemo(() => {
-    const ordenados = [...snapshots].sort((a, b) => (a.year - b.year) || (a.month - b.month));
-    const fechados = mesCorrenteAberto ? ordenados.slice(0, -1) : ordenados;
-    const ultimo = fechados.at(-1);
+    const ultimo = [...snapshots].sort((a, b) => (a.year - b.year) || (a.month - b.month))
+      .filter((s) => `${s.year}-${String(s.month).padStart(2, "0")}` < mesChave).at(-1);
     if (!ultimo) return null;
-    return {
-      mes: `${MESES[ultimo.month - 1]}`,
-      horas: Math.round(ultimo.total_horas),
-      valor: Math.round(ultimo.total_valor),
-    };
-  }, [snapshots, mesCorrenteAberto]);
+    return { mes: MESES[ultimo.month - 1], horas: Math.round(ultimo.total_horas), valor: Math.round(ultimo.total_valor) };
+  }, [snapshots, mesChave]);
 
   // Como a carteira estava no último dia do mês anterior. Só é possível
   // porque cliente_contratos guarda vigência: dá para perguntar ao banco
@@ -146,9 +144,7 @@ export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeP
   const [carteiraAnterior, setCarteiraAnterior] = useState<{ contratos: number; credito: number } | null>(null);
 
   useEffect(() => {
-    const fimMesAnterior = new Date();
-    fimMesAnterior.setDate(0);
-    const data = fimMesAnterior.toISOString().slice(0, 10);
+    const data = new Date(Date.UTC(mesAno, mesIndice, 0)).toISOString().slice(0, 10);
 
     (supabase as any)
       .from("cliente_contratos")
@@ -163,7 +159,7 @@ export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeP
           credito: validos.reduce((t, l) => t + Number(l.valor_mensal) * Number(l.multiplicador_credito), 0),
         });
       });
-  }, []);
+  }, [mesAno, mesIndice]);
 
   const pctAnterior = useMemo(() => {
     if (!mesAnterior || !carteiraAnterior || carteiraAnterior.credito <= 0) return null;
@@ -280,7 +276,7 @@ export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeP
               <Numero rotulo="Mensalidades" valor={reais(carteira.mensalidades)} onClick={() => navigate("/recorrentes")}
                 ajuda={`Crédito contratado: ${reais(carteira.credito)}`}
                 apoio={carteiraAnterior && mesAnterior ? comparaContratos(carteira.contratos, carteiraAnterior.contratos, mesAnterior.mes) : `${carteira.contratos} contratos`} />
-              <Numero rotulo="Horas no mês" valor={`${carteira.horasMes.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}h`} onClick={() => navigate("/recorrentes")}
+              <Numero rotulo={corrente ? "Horas no mês" : `Horas em ${MESES[mesIndice]}`} valor={`${carteira.horasMes.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}h`} onClick={() => navigate("/recorrentes")}
                 ajuda="Horas trabalhadas nos clientes mensais"
                 apoio={mesAnterior ? `${mesAnterior.mes} fechou em ${mesAnterior.horas}h` : undefined} />
               <Numero rotulo="Crédito consumido" valor={`${carteira.consumoPct}%`} alerta={carteira.consumoPct >= 100} onClick={() => navigate("/recorrentes")}

@@ -8,6 +8,8 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 // Tipo da demanda: campo "Tipo de demanda" (Elaboração / Análise) na tarefa do Asana.
 // Grava em public.contratos_tarefas; os indicadores saem das views no Supabase.
 //
+// Só entram projetos da equipe "WSA - CONTRATOS" no Asana. Projeto de outra equipe não conta, mesmo com
+// Entrega Externa, e sai do Supabase, inclusive dos meses anteriores.
 // Fora do time de Contratos: projetos cuja Entrega Externa está com alguém de outra área
 // (lista FORA_DO_TIME abaixo, ou variável CONTRATOS_EXCLUIR_RESPONSAVEIS na Vercel,
 // nomes separados por vírgula) não entram nos indicadores e são apagados do Supabase.
@@ -31,6 +33,7 @@ const TAG_FUP = "wsa - fup";
 const TAG_ENTREGA_GID = "1210824813481544";
 
 // Pessoas de outras áreas: basta o começo do nome como aparece no Asana (sem acento, sem maiúscula)
+const EQUIPE = "wsa - contratos";
 const FORA_DO_TIME = ["manuela crudi", "gabriel russi"];
 
 const OPT_FIELDS = [
@@ -191,11 +194,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     ];
     const ehForaDoTime = (nome?: string | null) => !!nome && foraDoTime.some((f) => norm(nome).startsWith(f));
 
+    // 0. A que equipe pertence cada projeto do escritório
+    const equipeDe = new Map<string, string>();
+    for (let offset = ""; ;) {
+      const j = await asana(`/workspaces/${WS}/projects`, { opt_fields: "team.name", limit: "100", ...(offset ? { offset } : {}) }, PAT!);
+      for (const p of j.data) if (p.team?.name) equipeDe.set(p.gid, norm(p.team.name));
+      offset = j.next_page?.offset ?? "";
+      if (!offset) break;
+    }
+    if (![...equipeDe.values()].includes(EQUIPE)) throw new Error('Nenhum projeto da equipe "WSA - CONTRATOS" no Asana. Os dados anteriores foram mantidos.');
+    // Projeto sem equipe visível continua contando: não dá para afirmar que é de outra área
+    const deOutraArea = (gid: string) => equipeDe.has(gid) && equipeDe.get(gid) !== EQUIPE;
+
     // 1. Projetos que seguem o padrão (têm tarefa de "Entrega Externa")
     const projetos = new Map<string, { gid: string; name: string }>();
     for (const t of await buscarEntregas(WS!, PAT!, desde)) {
       for (const m of t.memberships || []) {
-        if (m.project && !excluir?.test(m.project.name || "")) projetos.set(m.project.gid, m.project);
+        if (m.project && !deOutraArea(m.project.gid) && !excluir?.test(m.project.name || "")) projetos.set(m.project.gid, m.project);
       }
     }
 
@@ -215,8 +230,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     );
     const todas = [...linhas.values()].filter((l) => !projetosFora.has(l.projeto_gid));
 
-    if (projetosFora.size) {
-      const lista = [...projetosFora].join(",");
+    // Tarefas já gravadas de projetos que não são (ou deixaram de ser) da área
+    const gravados = new Set<string>();
+    for (let de = 0; ; de += 1000) {
+      const r = await fetch(`${SUPA_URL}/rest/v1/contratos_tarefas?select=projeto_gid&order=task_gid&limit=1000&offset=${de}`, { headers: supaHeaders });
+      if (!r.ok) throw new Error(`Supabase (leitura): ${r.status} ${await r.text()}`);
+      const linhasGravadas = (await r.json()) as { projeto_gid: string }[];
+      linhasGravadas.forEach((l) => gravados.add(l.projeto_gid));
+      if (linhasGravadas.length < 1000) break;
+    }
+    const apagar = [...new Set([...projetosFora, ...[...gravados].filter(deOutraArea)])];
+    for (let i = 0; i < apagar.length; i += 100) {
+      const lista = apagar.slice(i, i + 100).join(",");
       const r = await fetch(`${SUPA_URL}/rest/v1/contratos_tarefas?projeto_gid=in.(${lista})`, {
         method: "DELETE",
         headers: { ...supaHeaders, Prefer: "return=minimal" },
@@ -239,7 +264,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     return res.status(200).json({
-      ok: true, desde, projetos: projetos.size - projetosFora.size, fora_do_time: projetosFora.size, tarefas: todas.length,
+      ok: true, desde, projetos: projetos.size - projetosFora.size, fora_do_time: projetosFora.size, retirados: apagar.length, tarefas: todas.length,
     });
   } catch (err) {
     console.error("[sync-contratos]", err);

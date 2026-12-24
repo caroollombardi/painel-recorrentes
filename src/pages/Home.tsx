@@ -3,11 +3,10 @@ import { useNavigate } from "react-router-dom";
 import { BarChart3, Database, ArrowLeft, UsersRound, LogOut, Calendar, CheckCircle2, Loader2, RefreshCw, FolderKanban } from "lucide-react";
 import { FileUpload } from "@/components/dashboard/FileUpload";
 import { parseXLSXData } from "@/lib/xlsx-parser";
-import { fetchDashboardDataFromAsana } from "@/lib/asana-recorrentes-import";
+import { atualizarRecorrentes } from "@/lib/asana-recorrentes-import";
+import { carregarValoresHora } from "@/lib/lawyer-prices";
 import { sincronizarProspeccaoDoAsana } from "@/hooks/use-prospeccao-data";
 import { DashboardData } from "@/lib/data-parser";
-import { saveContractValues, getContractValues, ContractValue } from "@/lib/contract-values";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useMonthlySnapshots } from "@/hooks/use-monthly-snapshots";
 import { Button } from "@/components/ui/button";
@@ -16,12 +15,14 @@ import wsaLogo from "@/assets/wsa-logo.png";
 
 interface HomeProps {
   onDataUpdate: (data: DashboardData, fileName?: string) => void;
+  /** Relê os dados depois que o servidor os atualiza. */
+  onAtualizado: () => Promise<void>;
   hasData: boolean;
 }
 
 const MONTH_SHORT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
-export function Home({ onDataUpdate, hasData }: HomeProps) {
+export function Home({ onDataUpdate, onAtualizado, hasData }: HomeProps) {
   const navigate = useNavigate();
   const { signOut } = useAuth();
   const { availableMonths } = useMonthlySnapshots();
@@ -38,20 +39,8 @@ export function Home({ onDataUpdate, hasData }: HomeProps) {
     setImportResult(null);
 
     try {
-      // 0. Sync contract values from Supabase to ensure contractValueMap is current
-      try {
-        const { data: configData } = await supabase
-          .from("dashboard_data")
-          .select("data")
-          .eq("file_name", "__contract_values_config__")
-          .maybeSingle();
-        if (configData?.data) {
-          saveContractValues(configData.data as ContractValue[]);
-        }
-      } catch (syncErr) {
-        console.warn("[Import] Could not sync contract values:", syncErr);
-      }
-
+      // Valor-hora do cadastro, o mesmo que o servidor usa
+      await carregarValoresHora();
       const buffer = await file.arrayBuffer();
 
       // 1. Parse for recurring clients dashboard
@@ -81,26 +70,21 @@ export function Home({ onDataUpdate, hasData }: HomeProps) {
   const handleAsanaSync = useCallback(async () => {
     setIsSyncingAsana(true);
     try {
-      const clientNames = getContractValues().map((c) => c.cliente);
-      const data = await fetchDashboardDataFromAsana(clientNames);
-      onDataUpdate(data, "asana-sync");
+      const r = await atualizarRecorrentes();
+      await onAtualizado();
       setLastUpdate(new Date());
-      setImportResult({ clients: true });
-      const incompletos = data.clients.filter((c) => c.erroAsana).map((c) => c.project);
-      const semProjeto = data.clients.filter((c) => c.semProjetoAsana).map((c) => c.project);
-      if (incompletos.length > 0) {
+      if (r.incompletos.length > 0) {
         toast({
           title: "Atualização incompleta",
-          description: `O Asana não devolveu os dados de: ${incompletos.join(", ")}. Aguarde 1 minuto e atualize de novo.`,
+          description: `O Asana não devolveu os dados de: ${r.incompletos.join(", ")}. Aguarde 1 minuto e atualize de novo.`,
           variant: "destructive",
         });
       } else {
-        toast({
-          title: "Dados atualizados do Asana",
-          description:
-            `${data.clients.length} cliente(s) recalculado(s) com base no mês atual.` +
-            (semProjeto.length > 0 ? ` Sem projeto no Asana: ${semProjeto.join(", ")}.` : ""),
-        });
+        const avisos = [
+          r.semValor.length > 0 && `Sem valor-hora no cadastro: ${r.semValor.map((x) => x.nome).join(", ")}.`,
+          r.semProjeto.length > 0 && `Sem projeto no Asana: ${r.semProjeto.join(", ")}.`,
+        ].filter(Boolean).join(" ");
+        toast({ title: "Dados atualizados do Asana", description: `${r.clientes} clientes recalculados. ${avisos}`.trim() });
       }
     } catch (error) {
       console.error("Error syncing from Asana:", error);
@@ -112,7 +96,7 @@ export function Home({ onDataUpdate, hasData }: HomeProps) {
     } finally {
       setIsSyncingAsana(false);
     }
-  }, [onDataUpdate, toast]);
+  }, [onAtualizado, toast]);
 
   const handleProspeccaoSync = useCallback(async () => {
     setIsSyncingProspeccao(true);
@@ -173,7 +157,7 @@ export function Home({ onDataUpdate, hasData }: HomeProps) {
               Atualizar <span className="text-primary">Dados</span>
             </h1>
             <p className="text-muted-foreground text-lg">
-              Importe a planilha do Asana para atualizar todos os dashboards de uma vez
+              O painel se atualiza sozinho todo dia de manhã. Aqui você atualiza na hora
             </p>
           </div>
 
@@ -243,7 +227,7 @@ export function Home({ onDataUpdate, hasData }: HomeProps) {
               )}
             </Button>
             <p className="text-xs text-muted-foreground text-center mt-3">
-              Atualiza só Clientes Recorrentes. Lançamento de Horas continua vindo da planilha.
+              Já roda sozinho todo dia de manhã. Use só quando precisar do dado de agora.
             </p>
           </div>
 
@@ -279,7 +263,7 @@ export function Home({ onDataUpdate, hasData }: HomeProps) {
             <p className="text-xs text-muted-foreground text-center mt-3">
               {lastProspeccaoUpdate
                 ? `Última atualização: ${lastProspeccaoUpdate.toLocaleString("pt-BR")}`
-                : "Pode levar até um minuto: o painel lê as tarefas de cada projeto."}
+                : "Também roda sozinho todo dia de manhã. Pode levar até um minuto."}
             </p>
           </div>
 

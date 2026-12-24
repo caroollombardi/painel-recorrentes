@@ -95,6 +95,10 @@ export interface ClientData {
 }
 
 export interface DashboardData {
+  /** Mês dos dados, AAAA-MM. Importações antigas não têm. */
+  mes?: string;
+  /** Pessoas com horas no mês e sem valor-hora vigente no cadastro: entram valendo zero. */
+  semValor?: { nome: string; horas: number }[];
   clients: ClientData[];
   totalHoras: number;
   totalValor: number;

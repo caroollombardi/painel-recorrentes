@@ -117,35 +117,20 @@ export interface ProspeccaoData {
 }
 
 // O funil é lido de uma cópia salva no Supabase (mesma tabela do Clientes Recorrentes),
-// então a página abre na hora. Um admin atualiza a cópia com "Atualizar do Asana".
+// então a página abre na hora. O servidor atualiza a cópia todo dia; um admin pode pedir na hora.
 export const PROSPECCAO_SNAPSHOT_KEY = "__prospeccao_snapshot__";
 
 let cache: { data: ProspeccaoData; updatedAt: Date | null } | null = null;
 
-async function buscarDoAsana(anterior?: ProspeccaoData | null): Promise<ProspeccaoData> {
-  // Manda a análise dos projetos já concluídos para o servidor não precisar reler os antigos
-  const anteriores: Record<string, unknown> = {};
-  for (const i of anterior?.items ?? []) {
-    if (i.statusGeral !== "concluido") continue;
-    anteriores[i.gid] = {
-      modifiedAt: i.modifiedAt,
-      desfecho: i.desfecho,
-      motivo: i.motivo,
-      motivoFonte: i.motivoFonte,
-      etapaAtual: i.etapaAtual,
-      areaJuridica: i.areaJuridica,
-      origemLead: i.origemLead,
-      agendamento: i.agendamento ?? null,
-      marcos: i.marcos,
-    };
-  }
+// O servidor lê o Asana, grava a cópia e devolve o resultado. Só administradores.
+async function buscarDoAsana(): Promise<ProspeccaoData> {
+  const { data: { session } } = await supabase.auth.getSession();
   const res = await fetch("/api/asana-prospeccao", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ anteriores }),
+    headers: { Authorization: `Bearer ${session?.access_token ?? ""}` },
   });
-  const result = await res.json();
-  if (!res.ok || result?.error) throw new Error(result?.error || "Erro ao buscar dados do Asana");
+  const result = await res.json().catch(() => null);
+  if (!result || !res.ok || result.error) throw new Error(result?.error || "O servidor demorou demais para responder. Tente de novo em 1 minuto.");
   return result as ProspeccaoData;
 }
 
@@ -160,26 +145,9 @@ async function lerSnapshot(): Promise<{ data: ProspeccaoData; updatedAt: Date } 
   return { data: data.data as unknown as ProspeccaoData, updatedAt: new Date(data.updated_at) };
 }
 
-async function salvarSnapshot(payload: ProspeccaoData) {
-  const json = JSON.parse(JSON.stringify(payload));
-  const { data: existente } = await supabase
-    .from("dashboard_data").select("id").eq("file_name", PROSPECCAO_SNAPSHOT_KEY).maybeSingle();
-  const { error } = existente
-    ? await supabase.from("dashboard_data")
-        .update({ data: json, updated_at: new Date().toISOString() })
-        .eq("id", existente.id)
-    : await supabase.from("dashboard_data").insert({ file_name: PROSPECCAO_SNAPSHOT_KEY, data: json });
-  if (error) throw new Error(error.message);
-}
-
-/** Busca no Asana e grava a cópia no Supabase. Só admins conseguem gravar. */
+/** Atualiza a cópia no servidor e avisa as telas abertas. É a mesma rotina que roda todo dia. */
 export async function sincronizarProspeccaoDoAsana(): Promise<ProspeccaoData> {
-  let anterior: ProspeccaoData | null = cache?.data ?? null;
-  if (!anterior) {
-    try { anterior = (await lerSnapshot())?.data ?? null; } catch { anterior = null; }
-  }
-  const fresh = await buscarDoAsana(anterior);
-  await salvarSnapshot(fresh);
+  const fresh = await buscarDoAsana();
   cache = { data: fresh, updatedAt: new Date() };
   window.dispatchEvent(new Event("prospeccaoAtualizada"));
   return fresh;
@@ -203,11 +171,7 @@ export function useProspeccaoData() {
         setData(snap.data);
         setUpdatedAt(snap.updatedAt);
       } else {
-        // Ainda não existe cópia salva: mostra a leitura direta do Asana, sem gravar
-        const fresh = await buscarDoAsana();
-        cache = { data: fresh, updatedAt: null };
-        setData(fresh);
-        setUpdatedAt(new Date(fresh.generatedAt));
+        throw new Error("O funil ainda não foi carregado. Um administrador precisa clicar em Atualizar do Asana.");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao carregar o funil de prospecção");

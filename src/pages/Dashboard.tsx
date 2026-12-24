@@ -7,6 +7,7 @@ import { AsanaDrawer } from "@/components/dashboard/AsanaDrawer";
 import { PresentationMode } from "@/components/dashboard/PresentationMode";
 import { usePresentationMode } from "@/hooks/use-presentation-mode";
 import { useMonthlySnapshots } from "@/hooks/use-monthly-snapshots";
+import { mesDosDados } from "@/lib/month-progress";
 import { exportRecorrentesPDF } from "@/lib/recorrentes-pdf-export";
 import { cn } from "@/lib/utils";
 
@@ -57,9 +58,9 @@ export function Dashboard({ data, lastUpdated }: { data: DashboardData; lastUpda
   const tv = usePresentationMode();
   const { getPreviousMonthSnapshot } = useMonthlySnapshots();
 
-  const hoje = new Date();
-  const mes = hoje.getMonth();
-  const anterior = getPreviousMonthSnapshot(mes, hoje.getFullYear());
+  // Na virada, os dados seguem sendo do mês anterior até a primeira atualização
+  const { indice: mes, ano, corrente } = mesDosDados(data.mes, lastUpdated);
+  const anterior = getPreviousMonthSnapshot(mes, ano);
   const nomeAnterior = MESES[(mes + 11) % 12];
   const { currentDay, totalDays, percentElapsed } = data.monthProgress;
 
@@ -99,8 +100,8 @@ export function Dashboard({ data, lastUpdated }: { data: DashboardData; lastUpda
     ws["!cols"] = [32, 18, 16, 10, 14, 16, 16, 16, 16, 18].map((wch) => ({ wch }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Clientes recorrentes");
-    XLSX.writeFile(wb, `WSA - Clientes recorrentes - ${MESES[mes]} ${hoje.getFullYear()}.xlsx`);
-  }, [lista, mes]);
+    XLSX.writeFile(wb, `WSA - Clientes recorrentes - ${MESES[mes]} ${ano}.xlsx`);
+  }, [lista, mes, ano]);
 
   if (tv.isActive) {
     return (
@@ -134,24 +135,31 @@ export function Dashboard({ data, lastUpdated }: { data: DashboardData; lastUpda
           <div>
             <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">Clientes recorrentes</h1>
             <p className="text-[13px] text-muted-foreground mt-1.5">
-              {MESES[mes][0].toUpperCase() + MESES[mes].slice(1)}, dia {currentDay} de {totalDays}
+              {MESES[mes][0].toUpperCase() + MESES[mes].slice(1)}{corrente ? `, dia ${currentDay} de ${totalDays}` : ", mês encerrado"}
               {lastUpdated && `. Atualizado em ${lastUpdated.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`}
             </p>
           </div>
           <div className="flex gap-5">
             <Acao icone={Download} onClick={exportar} disabled={!lista.length}>Excel</Acao>
-            <Acao icone={FileDown} onClick={() => exportRecorrentesPDF(data, mes, hoje.getFullYear(), true)}>PDF</Acao>
+            <Acao icone={FileDown} onClick={() => exportRecorrentesPDF(data, mes, ano, true)}>PDF</Acao>
           </div>
         </header>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-8">
-          <Numero rotulo="Consumido no mês" valor={reais(total.valor)} ajuda="Horas trabalhadas vezes o valor-hora de cada pessoa"
+          <Numero rotulo={corrente ? "Consumido no mês" : `Consumido em ${MESES[mes]}`} valor={reais(total.valor)} ajuda="Horas trabalhadas vezes o valor-hora de cada pessoa"
             apoio={anterior ? `${nomeAnterior} fechou em ${reais(anterior.total_valor)}` : undefined} />
-          <Numero rotulo="Projeção do mês" valor={reais(total.projecao)} ajuda={`Se o ritmo continuar igual. ${Math.round(percentElapsed)}% do mês já passou`} />
-          <Numero rotulo="Horas no mês" valor={horas(Math.round(total.horas))}
+          {corrente && <Numero rotulo="Projeção do mês" valor={reais(total.projecao)} ajuda={`Se o ritmo continuar igual. ${Math.round(percentElapsed)}% do mês já passou`} />}
+          <Numero rotulo={corrente ? "Horas no mês" : `Horas em ${MESES[mes]}`} valor={horas(Math.round(total.horas))}
             apoio={anterior ? `${nomeAnterior} fechou em ${horas(Math.round(anterior.total_horas))}` : undefined} />
           {total.uso !== null && <Numero rotulo="Crédito consumido" valor={`${total.uso}%`} alerta={total.uso >= 100} ajuda="Somando o crédito de todos os contratos" />}
         </div>
+
+        {!!data.semValor?.length && (
+          <p className="text-[13px] text-foreground border-l-2 border-destructive pl-3">
+            Horas contando como zero, por falta de valor-hora em Configurações, Equipe:{" "}
+            {data.semValor.map((x) => `${x.nome} (${horas(x.horas)})`).join(", ")}.
+          </p>
+        )}
 
         <section>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-border pb-3">
@@ -197,6 +205,8 @@ export function Dashboard({ data, lastUpdated }: { data: DashboardData; lastUpda
             <li>Previsto: horas estimadas das tarefas abertas no Asana com prazo neste mês, pelo valor-hora do responsável. Sem responsável, vale o valor-hora médio do cliente.</li>
             <li>Saldo previsto: crédito menos o consumido e o previsto.</li>
             <li>Projeção do mês: o consumido até hoje, estendido no mesmo ritmo até o último dia.</li>
+            <li>Valor-hora e mensalidade vêm de Configurações, pelo que valia na data de cada tarefa.</li>
+            <li>O Asana é lido todo dia de manhã. Nos 10 primeiros dias do mês, o mês anterior também é refeito, para incluir horas lançadas depois da virada.</li>
             <li>Os limites de atenção e risco são os de Configurações. O padrão é 60%, 80% e 100%.</li>
           </ul>
         </details>

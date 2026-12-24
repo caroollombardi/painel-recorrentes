@@ -40,6 +40,19 @@ export function getMonthProgress(date: Date = new Date()): MonthProgress {
   };
 }
 
+const mesSP = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(d).slice(0, 7);
+
+/**
+ * De que mês são os dados na tela. Na virada, até a primeira atualização, ainda são do mês anterior:
+ * o título, a comparação e o progresso precisam seguir os dados, não o calendário.
+ */
+export function mesDosDados(mes: string | undefined, atualizadoEm: Date | null | undefined, agora = new Date()) {
+  const chave = mes ?? mesSP(atualizadoEm ?? agora);
+  const [ano, m] = chave.split("-").map(Number);
+  const corrente = chave === mesSP(agora);
+  return { chave, ano, indice: m - 1, corrente, progresso: getMonthProgress(corrente ? agora : new Date(ano, m, 0)) };
+}
+
 /**
  * Analisa o consumo de crédito em relação ao tempo do mês
  * Retorna análise preditiva de risco

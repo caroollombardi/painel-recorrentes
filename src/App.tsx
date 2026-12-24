@@ -25,7 +25,7 @@ function AppRoutes() {
   const { user, rolesCarregados, desativado, somenteIndicadores } = useAuth();
   // Os dados de recorrentes (valores de contrato) só são buscados para quem pode vê-los.
   const podeVerRecorrentes = !!user && rolesCarregados && !desativado && !somenteIndicadores;
-  const { dashboardData, isLoading, updateData, lastUpdated } = useDashboardData(podeVerRecorrentes);
+  const { dashboardData, isLoading, updateData, lastUpdated, recarregar } = useDashboardData(podeVerRecorrentes);
 
   if (isLoading) {
     return (
@@ -75,6 +75,7 @@ function AppRoutes() {
           <ProtectedRoute requireAdmin>
             <Home
               onDataUpdate={updateData}
+              onAtualizado={recarregar}
               hasData={dashboardData !== null}
             />
           </ProtectedRoute>
