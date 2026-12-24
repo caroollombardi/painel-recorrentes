@@ -1,13 +1,14 @@
-import { ReactNode, useState } from "react";
+import { ReactNode, useCallback, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
   Home, Users, Filter as FunnelIcon, Settings as SettingsIcon,
-  UsersRound, PanelLeftClose, PanelLeft, Menu, X, Gauge, FileCheck2, FolderKanban, Moon, Sun, LogOut, Workflow, Network, Library, SlidersHorizontal,
+  UsersRound, PanelLeftClose, PanelLeft, Menu, X, Gauge, FileCheck2, FolderKanban, Moon, Sun, LogOut, Search, Workflow, Network, Library, SlidersHorizontal,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { ATALHO, Busca } from "./Busca";
 import wsaLogo from "@/assets/wsa-logo.png";
 import wsaLogoDark from "@/assets/wsa-logo-dark.png";
 
@@ -50,6 +51,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { isDark, toggle: alternarTema } = useTheme();
   const [recolhida, setRecolhida] = useState(lerMenu);
   const [menuMobile, setMenuMobile] = useState(false);
+  const [busca, setBusca] = useState(false);
+  const abrirBusca = useCallback(() => setBusca(true), []);
   const alternarMenu = () => setRecolhida((v) => {
     try { localStorage.setItem(CHAVE_MENU, v ? "0" : "1"); } catch { /* sem armazenamento, vale só nesta tela */ }
     return !v;
@@ -98,6 +101,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   const Navegacao = ({ aoNavegar, recolhida }: { aoNavegar?: () => void; recolhida: boolean }) => (
     <nav className="flex-1 overflow-y-auto py-3">
       <ul className="space-y-px">
+        <li className="pb-2">
+          <button type="button" onClick={() => { aoNavegar?.(); abrirBusca(); }} title={recolhida ? `Buscar (${ATALHO})` : undefined} aria-label="Buscar no painel"
+            className={cn("w-full flex items-center gap-2.5 h-9 text-[13px] text-sidebar-foreground hover:text-sidebar-accent-foreground hover:bg-sidebar-accent/35 transition-colors", recolhida ? "justify-center" : "px-3")}>
+            <Search className="w-[17px] h-[17px] shrink-0 opacity-75" />
+            {!recolhida && <><span className="flex-1 text-left">Buscar</span><span aria-hidden className="text-[11px] opacity-75">{ATALHO}</span></>}
+          </button>
+        </li>
         {navegacao.map((item) => (
           <li key={item.path} className={cn(ehSub(item) && !recolhida && "pl-4")}>
             <BotaoNav item={item} ativo={ativo(item.path)} recolhida={recolhida}
@@ -188,10 +198,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Menu className="w-5 h-5 text-foreground" />
           </button>
           <button onClick={() => navigate(inicio)} aria-label="Ir para o início"><img src={wsaLogo} alt="WSA" className="h-9 w-auto dark:invert" /></button>
+          <button onClick={abrirBusca} className="ml-auto w-9 h-9 -mr-2 rounded-lg hover:bg-muted flex items-center justify-center" aria-label="Buscar no painel"><Search className="w-5 h-5 text-foreground" /></button>
         </header>
 
         <main className="px-4 sm:px-6 pt-4 lg:pt-8 pb-8 w-full max-w-[1400px] mx-auto overflow-x-hidden">{children}</main>
       </div>
+      <Busca aberta={busca} abrir={abrirBusca} fechar={() => setBusca(false)} telas={[...base, ...subitens, ...administracao]} />
     </div>
   );
 }
