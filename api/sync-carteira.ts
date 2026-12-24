@@ -135,12 +135,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .filter(({ p }) => (lidoEm.get(p.gid) ?? "") < rodada)
       .sort((a, b) => (lidoEm.get(a.p.gid) ?? "").localeCompare(lidoEm.get(b.p.gid) ?? ""));
     const avancos: Record<string, string | null> = {};
+    const [copia] = await (await supa(`dashboard_data?select=id,data&file_name=eq.${COPIA_AVANCOS}&limit=1`)).json() as { id: string; data: Record<string, string | null> }[];
+    const semana = new Date(inicio - 7 * 864e5).toISOString().slice(0, 10);
+    const umAno = new Date(inicio - 365 * 864e5).toISOString().slice(0, 10);
     const linhas: (LinhaCarteira & { sincronizado_em: string })[] = [];
     const pendentes = await emParalelo(fila, async ({ p, cliente, fora }) => {
-      // Além das pendentes, as concluídas no último ano: a mais recente diz quando o projeto andou
+      // Além das pendentes, as concluídas desde o último avanço conhecido (na primeira vez, um ano).
+      // Ler o ano inteiro toda vez gasta o limite de uso do Asana.
+      const conhecido = copia?.data?.[p.gid] ?? null;
+      const desde = conhecido ?? (copia && p.gid in copia.data ? semana : umAno);
       const tarefas: (CarTarefa & { completed_at?: string | null })[] = await paginado(`/projects/${p.gid}/tasks`,
-        { completed_since: new Date(inicio - 365 * 864e5).toISOString(), opt_fields: "name,completed,completed_at,due_on,assignee.name" }, PAT!);
-      avancos[p.gid] = ultimoAvanco(tarefas);
+        { completed_since: `${desde}T00:00:00-03:00`, opt_fields: "name,completed,completed_at,due_on,assignee.name" }, PAT!);
+      avancos[p.gid] = ultimoAvanco(tarefas) ?? conhecido;
       linhas.push({ ...linhaDaCarteira(p, tarefas, cliente, hoje, saiu, fora), sincronizado_em: new Date().toISOString() });
     }, () => Date.now() - inicio > ORCAMENTO_MS);
 
@@ -152,7 +158,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     // Data do último avanço por projeto, numa cópia à parte da tabela
     if (linhas.length) {
-      const [copia] = await (await supa(`dashboard_data?select=id,data&file_name=eq.${COPIA_AVANCOS}&limit=1`)).json() as { id: string; data: Record<string, string | null> }[];
       const juntos = Object.fromEntries(Object.entries({ ...copia?.data, ...avancos }).filter(([g]) => abertos.has(g)));
       await supa(copia ? `dashboard_data?id=eq.${copia.id}` : "dashboard_data", {
         method: copia ? "PATCH" : "POST", headers: { Prefer: "return=minimal" },

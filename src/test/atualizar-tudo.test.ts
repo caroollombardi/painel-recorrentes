@@ -21,10 +21,18 @@ describe("botão Atualizar", () => {
     expect(estadoAtualizacao()).toMatchObject({ rodando: false, resultado: { erro: false } });
   });
 
+  it("faz uma leitura por vez", async () => {
+    let juntas = 0, maximo = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => { maximo = Math.max(maximo, ++juntas); await new Promise((ok) => setTimeout(ok, 2)); juntas--; return resposta({ ok: true }); }));
+    await atualizarTudo();
+    expect(maximo).toBe(1);
+  });
+
   it("uma parte com erro não impede as outras e é citada pelo nome", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubGlobal("fetch", vi.fn(async (u: string) => (u.includes("prospeccao") ? resposta({ error: "x" }, 500) : resposta({ ok: true }))));
-    await atualizarTudo();
+    vi.useFakeTimers();
+    const fim = atualizarTudo(); await vi.runAllTimersAsync(); await fim; vi.useRealTimers();
     expect(estadoAtualizacao().feitas).toBe(estadoAtualizacao().total);
     expect(estadoAtualizacao().resultado).toMatchObject({ erro: true, texto: expect.stringContaining("prospecção") });
   });
