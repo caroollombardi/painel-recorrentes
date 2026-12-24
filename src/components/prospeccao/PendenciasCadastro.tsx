@@ -1,8 +1,6 @@
 import { useMemo, useState } from "react";
-import { ChevronDown } from "lucide-react";
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
+import { Abas, CEL, Externo, LINHA, Tabela } from "@/components/minimal";
+import { cn } from "@/lib/utils";
 import type { PlacarReunioes, ProspeccaoItem } from "@/hooks/use-prospeccao-data";
 
 type Aba = "semMotivo" | "semData" | "semTarefa" | "modeloAntigo";
@@ -22,8 +20,7 @@ const primeiroNome = (n: string | null) => (n ? n.split(" ")[0] : "Sem responsá
  * São cadastros incompletos que distorcem os números da tela, não indicadores de negócio.
  */
 export function PendenciasCadastro({ items, placar }: { items: ProspeccaoItem[]; placar?: PlacarReunioes }) {
-  const [aberto, setAberto] = useState(false);
-  const [aba, setAba] = useState<Aba>("semMotivo");
+  const [escolhida, setEscolhida] = useState<Aba>("semMotivo");
 
   const grupos = useMemo(() => {
     const semMotivo: Linha[] = items
@@ -78,74 +75,27 @@ export function PendenciasCadastro({ items, placar }: { items: ProspeccaoItem[];
     { k: "modeloAntigo", rotulo: "Abertos sem funil" },
   ];
   const total = abas.reduce((s, a) => s + grupos[a.k].length, 0);
-  const lista = grupos[aba];
-
   if (total === 0) return null;
+  const comItens = abas.filter((a) => grupos[a.k].length);
+  const aba = grupos[escolhida].length ? escolhida : comItens[0].k;
 
   return (
-    <section className="bg-card rounded-xl border border-border shadow-sm">
-      <button
-        type="button"
-        onClick={() => setAberto((v) => !v)}
-        aria-expanded={aberto}
-        className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left"
-      >
-        <div>
-          <h3 className="text-sm font-display font-semibold text-foreground">Pendências de cadastro no Asana</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            {total} {total === 1 ? "item afeta" : "itens afetam"} a precisão dos números desta tela
-          </p>
-        </div>
-        <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform ${aberto ? "rotate-180" : ""}`} />
-      </button>
-
-      {aberto && (
-        <div className="px-5 pb-5 border-t border-border pt-4">
-          <div className="flex flex-wrap gap-2 mb-3">
-            {abas.filter((a) => grupos[a.k].length > 0).map((a) => (
-              <button
-                key={a.k}
-                type="button"
-                onClick={() => setAba(a.k)}
-                className={`rounded-full border px-3 py-1 text-xs transition-colors ${
-                  aba === a.k ? "border-foreground/30 bg-muted text-foreground" : "border-border text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {a.rotulo} <span className="font-semibold text-foreground">{grupos[a.k].length}</span>
-              </button>
-            ))}
-          </div>
-
-          {lista.length === 0 ? (
-            <p className="text-xs text-muted-foreground py-2">Nada pendente nesta categoria.</p>
-          ) : (
-            <div className="max-h-[320px] overflow-y-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Projeto</TableHead>
-                    <TableHead>Responsável</TableHead>
-                    <TableHead>O que falta</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {lista.map((l) => (
-                    <TableRow key={l.gid}>
-                      <TableCell>
-                        <a href={l.href} target="_blank" rel="noopener noreferrer" className="hover:underline text-foreground">
-                          {l.nome}
-                        </a>
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">{primeiroNome(l.responsavel)}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{l.detalhe}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </div>
-      )}
-    </section>
+    <details>
+      <summary className="cursor-pointer w-fit text-sm text-foreground hover:underline underline-offset-4 decoration-border">
+        <span className="font-display font-semibold">Pendências de cadastro no Asana</span> <span className="text-muted-foreground tabular-nums">{total}</span>
+      </summary>
+      <div className="mt-4 space-y-2">
+        <Abas<Aba> rotulo="Tipo de pendência" valor={aba} onChange={setEscolhida} opcoes={comItens.map((a) => [a.k, a.rotulo, grupos[a.k].length] as const)} />
+        <Tabela rolar colunas={["Projeto", "Responsável", "O que falta"]}>
+          {grupos[aba].map((l) => (
+            <tr key={l.gid} className={LINHA}>
+              <td className={CEL}><Externo href={l.href}>{l.nome}</Externo></td>
+              <td className={cn(CEL, "text-muted-foreground")}>{primeiroNome(l.responsavel)}</td>
+              <td className={cn(CEL, "text-muted-foreground")}>{l.detalhe}</td>
+            </tr>
+          ))}
+        </Tabela>
+      </div>
+    </details>
   );
 }

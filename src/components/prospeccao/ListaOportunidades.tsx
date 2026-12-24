@@ -1,9 +1,6 @@
 import { X } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
+import { Acao, CEL, Externo, LINHA, Tabela, Titulo, VERMELHO } from "@/components/minimal";
+import { cn } from "@/lib/utils";
 import type { ProspeccaoItem, StatusGeral } from "@/hooks/use-prospeccao-data";
 
 const STATUS_LABEL: Record<StatusGeral, string> = {
@@ -11,13 +8,6 @@ const STATUS_LABEL: Record<StatusGeral, string> = {
   em_espera: "Em espera",
   concluido: "Concluído",
   sem_status: "Sem status",
-};
-
-const STATUS_CLASS: Record<StatusGeral, string> = {
-  em_dia: "bg-success/10 text-success-foreground border-success/20",
-  em_espera: "bg-[#378ADD]/10 text-[#378ADD] border-[#378ADD]/20",
-  concluido: "bg-muted text-muted-foreground border-border",
-  sem_status: "bg-warning/10 text-warning-foreground border-warning/20",
 };
 
 function dataCurta(iso: string | null | undefined) {
@@ -36,13 +26,11 @@ function diasDesde(iso: string | null | undefined) {
  */
 export function ListaOportunidades({
   titulo,
-  cor,
   itens,
   mostrarMotivo = false,
   onFechar,
 }: {
   titulo: string;
-  cor: string;
   itens: ProspeccaoItem[];
   mostrarMotivo?: boolean;
   onFechar: () => void;
@@ -53,74 +41,26 @@ export function ListaOportunidades({
   });
 
   return (
-    <div className="mt-4 border-t border-border pt-3">
-      <div className="flex items-center justify-between gap-2 mb-2">
-        <div className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: cor }} />
-          <h4 className="text-sm font-semibold text-foreground">
-            {titulo} <span className="text-muted-foreground font-normal">({itens.length})</span>
-          </h4>
-        </div>
-        <Button variant="ghost" size="sm" className="h-7 gap-1 text-xs" onClick={onFechar}>
-          <X className="w-3.5 h-3.5" /> Fechar
-        </Button>
+    <section className="mt-6">
+      <div className="flex items-center justify-between gap-4">
+        <Titulo>{titulo} <span className="font-normal text-muted-foreground">{itens.length}</span></Titulo>
+        <Acao icone={X} onClick={onFechar}>Fechar</Acao>
       </div>
-
-      {itens.length === 0 ? (
-        <p className="text-xs text-muted-foreground py-3">Nenhuma oportunidade nesta categoria.</p>
-      ) : (
-        <div className="max-h-[360px] overflow-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Projeto</TableHead>
-                <TableHead>Responsável</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Criado em</TableHead>
-                {mostrarMotivo ? <TableHead>Motivo</TableHead> : <TableHead>Última movimentação</TableHead>}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {ordenados.map((i) => {
-                const parado = diasDesde(i.modifiedAt);
-                return (
-                  <TableRow key={i.gid}>
-                    <TableCell className="font-medium">
-                      <a
-                        href={`https://app.asana.com/0/${i.gid}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="hover:underline text-foreground"
-                      >
-                        {i.name}
-                      </a>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">{i.owner ?? "Sem responsável"}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className={`text-xs ${STATUS_CLASS[i.statusGeral]}`}>
-                        {STATUS_LABEL[i.statusGeral]}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground text-xs whitespace-nowrap">{dataCurta(i.createdAt)}</TableCell>
-                    {mostrarMotivo ? (
-                      <TableCell className="text-xs text-muted-foreground max-w-[320px]">
-                        <span className="line-clamp-2" title={i.motivo || undefined}>{i.motivo || "—"}</span>
-                      </TableCell>
-                    ) : (
-                      <TableCell className="text-xs whitespace-nowrap">
-                        <span className={parado !== null && parado > 14 ? "text-destructive font-medium" : "text-muted-foreground"}>
-                          {dataCurta(i.modifiedAt)}
-                          {parado !== null && ` (${parado}d)`}
-                        </span>
-                      </TableCell>
-                    )}
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </div>
-      )}
-    </div>
+      <Tabela rolar colunas={["Projeto", "Status", "Criado em", mostrarMotivo ? "Motivo" : "Última movimentação"]}>
+        {ordenados.map((i) => {
+          const parado = diasDesde(i.modifiedAt);
+          return (
+            <tr key={i.gid} className={LINHA}>
+              <td className={CEL}><Externo href={`https://app.asana.com/0/${i.gid}`}>{i.name}</Externo><span className="block text-xs text-muted-foreground">{i.owner ?? "Sem responsável"}</span></td>
+              <td className={cn(CEL, "text-muted-foreground whitespace-nowrap")}>{STATUS_LABEL[i.statusGeral]}</td>
+              <td className={cn(CEL, "text-muted-foreground tabular-nums whitespace-nowrap")}>{dataCurta(i.createdAt)}</td>
+              {mostrarMotivo
+                ? <td className={cn(CEL, "text-muted-foreground max-w-[320px]")}><span className="line-clamp-2" title={i.motivo || undefined}>{i.motivo || "-"}</span></td>
+                : <td className={cn(CEL, "tabular-nums whitespace-nowrap", parado !== null && parado > 14 && i.statusGeral === "em_dia" ? VERMELHO : "text-muted-foreground")}>{dataCurta(i.modifiedAt)}{parado !== null && ` (${parado} dias)`}</td>}
+            </tr>
+          );
+        })}
+      </Tabela>
+    </section>
   );
 }
