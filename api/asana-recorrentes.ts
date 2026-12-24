@@ -4,15 +4,15 @@ import {
   calcularRecorrentes, clientesDoProjeto, contratoNoMes, diaSP, mesAnterior, norm, ultimoDia, vigenteEm,
   type ClienteCadastro, type Pessoa, type TarefaFeita, type TarefaPrevista,
 } from "./_lib/recorrentes-core.js";
-import { exigirAdmin, Recusado, supabaseServidor } from "./_lib/acesso.js";
+import { exigirEquipe, gravarCopia, Recusado, supabaseServidor } from "./_lib/acesso.js";
 
 // =====================================================================
 // Clientes recorrentes: lê as horas no Asana, calcula com o cadastro de
 // Configurações (valor-hora e contratos por vigência) e grava no Supabase.
 //
 // GET /api/asana-recorrentes               → mês corrente (rotina diária e botão do painel)
-// GET /api/asana-recorrentes?mes=anterior  → fecha o mês anterior; a rotina só age nos 10 primeiros dias,
-//                                            para pegar horas lançadas depois da virada
+// GET /api/asana-recorrentes?mes=anterior  → fecha o mês anterior; para pegar horas lançadas depois da virada. A rotina
+//                                            só age nos 10 primeiros dias; o botão do painel, sempre
 // GET /api/asana-recorrentes?mes=AAAA-MM   → refaz um mês passado (só o histórico)
 // &simular=1 só devolve o resultado · &forcar=1 aceita fechar com menos horas do que o gravado
 // =====================================================================
@@ -25,7 +25,7 @@ const PARALELO = 5;
 const DIAS_DE_FECHAMENTO = 10;
 const OUTROS_NOMES: Record<string, string[]> = { SUPLOS: ["SUPLOS (ALMOX)"] };
 const ARQUIVO_CONTRATOS = "__contract_values_config__";
-const NAO_SAO_RECORRENTES = '("__contract_values_config__","__prospeccao_snapshot__")';
+const ARQUIVO_DADOS = "asana-sync";
 
 let limite = 0; // hora em que é preciso parar de esperar o Asana
 async function asana(caminho: string, pat: string): Promise<any> {
@@ -67,7 +67,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const pat = process.env.ASANA_PAT;
     if (!pat) throw new Error("ASANA_PAT não configurado na Vercel.");
     const supa = supabaseServidor();
-    const quem = await exigirAdmin(req, supa);
+    const quem = await exigirEquipe(req, supa);
 
     const hoje = diaSP(new Date());
     const mesHoje = hoje.slice(0, 7);
@@ -139,23 +139,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Mês passado: nunca troca um retrato por outro incompleto
     if (!corrente && falhas.length) return res.status(200).json({ ...resumo, ok: false, erro: "O Asana não devolveu todos os projetos. O histórico foi mantido." });
     if (!corrente && gravado && dados.totalHoras < Number(gravado.total_horas) * 0.95 && !req.query.forcar) {
-      return res.status(200).json({ ...resumo, ok: false, erro: "A nova leitura tem menos horas do que o histórico. O histórico foi mantido." });
+      return res.status(200).json({ ...resumo, mantido: true, motivo: "A nova leitura tem menos horas do que o histórico. O histórico foi mantido." });
     }
 
     const agora = new Date().toISOString();
     if (corrente) {
-      const gravar = async (filtro: string, file_name: string, data: unknown) => {
-        const [linha] = await supa(`dashboard_data?select=id&${filtro}&order=updated_at.desc&limit=1`);
-        const corpo = { data, file_name, updated_at: agora };
-        await (linha ? supa(`dashboard_data?id=eq.${linha.id}`, { method: "PATCH", prefer: "return=minimal", body: corpo })
-          : supa("dashboard_data", { method: "POST", prefer: "return=minimal", body: corpo }));
-      };
       // A lista de contratos que as telas usam é sempre a do cadastro
-      await gravar(`file_name=eq.${ARQUIVO_CONTRATOS}`, ARQUIVO_CONTRATOS, cadastro.filter((c) => c.ativo).flatMap((c) => {
+      await gravarCopia(supa, ARQUIVO_CONTRATOS, cadastro.filter((c) => c.ativo).flatMap((c) => {
         const v = vigenteEm(c.cliente_contratos, hoje);
         return v ? [{ cliente: c.nome, valorMensalPago: Number(v.valor_mensal), valorMensalCredito: Number(v.valor_credito) }] : [];
       }));
-      await gravar(`file_name=not.in.${encodeURIComponent(NAO_SAO_RECORRENTES)}`, "asana-sync", dados);
+      await gravarCopia(supa, ARQUIVO_DADOS, dados);
     }
     // Leitura com falha atualiza a tela (com aviso no cliente), mas não o histórico
     if (!falhas.length) {

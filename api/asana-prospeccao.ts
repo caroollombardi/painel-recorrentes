@@ -1,9 +1,9 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 // extensão .js obrigatória: o projeto é "type": "module" e a Vercel roda o JS compilado
-import { exigirAdmin, Recusado, supabaseServidor } from "./_lib/acesso.js";
+import { exigirEquipe, gravarCopia, Recusado, supabaseServidor } from "./_lib/acesso.js";
 
 // Funil de prospecção: lê o portfólio no Asana e grava a cópia que o painel mostra.
-// Chamado pela rotina diária da Vercel e pelo botão "Atualizar do Asana" (administradores).
+// Chamado pela rotina diária da Vercel e pelo botão "Atualizar" da tela inicial.
 const COPIA = "__prospeccao_snapshot__";
 
 export const config = { maxDuration: 60 };
@@ -449,8 +449,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const supa = supabaseServidor();
-    await exigirAdmin(req, supa);
-    const [salva] = await supa(`dashboard_data?select=id,data&file_name=eq.${COPIA}&order=updated_at.desc&limit=1`);
+    await exigirEquipe(req, supa);
+    const [salva] = await supa(`dashboard_data?select=data&file_name=eq.${COPIA}&order=updated_at.desc&limit=1`);
     const pat = process.env.ASANA_PAT;
     if (!pat) return res.status(500).json({ error: "ASANA_PAT não configurado" });
 
@@ -649,10 +649,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       placar,
       items,
     };
-    const corpo = { file_name: COPIA, data: dados, updated_at: new Date().toISOString() };
-    await (salva ? supa(`dashboard_data?id=eq.${salva.id}`, { method: "PATCH", prefer: "return=minimal", body: corpo })
-      : supa("dashboard_data", { method: "POST", prefer: "return=minimal", body: corpo }));
-    return res.json(dados);
+    await gravarCopia(supa, COPIA, dados);
+    return res.json({ ok: true, projetos: total });
   } catch (err: unknown) {
     if (err instanceof Recusado) return res.status(err.status).json({ error: err.message });
     const msg = err instanceof Error ? err.message : String(err);
