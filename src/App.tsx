@@ -22,6 +22,12 @@ const RegistrosDashboard = lazy(() => import("./pages/RegistrosDashboard"));
 const IndicadoresArea = lazy(() => import("./pages/IndicadoresArea"));
 const CarteiraDashboard = lazy(() => import("./pages/CarteiraDashboard"));
 const SistemaHome = lazy(() => import("./pages/SistemaHome"));
+const HubInicio = lazy(() => import("./pages/processos/HubInicio"));
+const Cadeia = lazy(() => import("./pages/processos/Cadeia"));
+const Biblioteca = lazy(() => import("./pages/processos/Biblioteca"));
+const Estrutura = lazy(() => import("./pages/processos/Estrutura"));
+const ProcessoPagina = lazy(() => import("./pages/processos/ProcessoPagina"));
+const EditorFluxo = lazy(() => import("./pages/processos/EditorFluxo"));
 
 const Carregando = () => (
   <div className="min-h-screen flex items-center justify-center bg-background">
@@ -120,6 +126,13 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
+      {/* Process Hub: todos os perfis entram; o banco só entrega a cada um o que ele pode ver */}
+      <Route path="/processos" element={<ProtectedRoute permitirIndicadores><HubInicio /></ProtectedRoute>} />
+      <Route path="/processos/cadeia" element={<ProtectedRoute permitirIndicadores><Cadeia /></ProtectedRoute>} />
+      <Route path="/processos/biblioteca" element={<ProtectedRoute permitirIndicadores><Biblioteca /></ProtectedRoute>} />
+      <Route path="/processos/estrutura" element={<ProtectedRoute permitirIndicadores><Estrutura /></ProtectedRoute>} />
+      <Route path="/processos/:id" element={<ProtectedRoute permitirIndicadores><ProcessoPagina /></ProtectedRoute>} />
+      <Route path="/processos/:id/editar" element={<ProtectedRoute permitirIndicadores><EditorFluxo /></ProtectedRoute>} />
       {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
       <Route path="*" element={<NotFound />} />
     </Routes>

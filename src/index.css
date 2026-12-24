@@ -129,3 +129,6 @@
     font-family: 'Space Grotesk', system-ui, sans-serif;
   }
 }
+
+/* Diagramas: o texto da seta fica por cima da linha */
+.react-flow__viewport .react-flow__edgelabel-renderer { z-index: 6; }
