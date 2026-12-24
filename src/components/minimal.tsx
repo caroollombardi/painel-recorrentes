@@ -1,4 +1,7 @@
-import { ChevronRight, X } from "lucide-react";
+import { useState } from "react";
+import { Command } from "cmdk";
+import { Check, ChevronRight, Search, X } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
 // Peças do desenho minimalista do painel. Regras:
@@ -38,19 +41,51 @@ export function Numero({ rotulo, valor, ajuda, apoio, ativo, alerta, onClick }: 
   );
 }
 
-/** Seletor sem caixa. Vazio mostra só o nome do filtro; escolhido, o valor fica em destaque. */
-export function Escolha({ rotulo, valor, vazio = rotulo, padrao, opcoes, onChange }: {
-  rotulo: string; valor: string; vazio?: string; padrao?: string; opcoes: [string, string][]; onChange: (v: string) => void;
+const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const COM_BUSCA = 8; // a partir de quantas opções vale digitar para achar
+
+/**
+ * Seletor sem caixa. Vazio mostra só o nome do filtro; escolhido, o valor fica em destaque.
+ * Listas longas ganham busca. O terceiro item da opção é um número opcional, mostrado à direita.
+ */
+export function Escolha({ rotulo, valor, vazio = rotulo, padrao, semVazio, opcoes, onChange }: {
+  rotulo: string; valor: string; vazio?: string; padrao?: string; semVazio?: boolean;
+  opcoes: [string, string, number?][]; onChange: (v: string) => void;
 }) {
+  const [aberto, setAberto] = useState(false);
   const texto = valor ? opcoes.find(([id]) => id === valor)?.[1] ?? valor : vazio;
+  const busca = opcoes.length > COM_BUSCA;
+  const itens: [string, string, number?][] = semVazio ? opcoes : [["", padrao ?? (vazio === rotulo ? "Todos" : vazio)], ...opcoes];
   return (
-    <label className="relative inline-flex items-center gap-1 h-8 text-[13px] cursor-pointer rounded-sm focus-within:ring-2 focus-within:ring-primary/50 focus-within:ring-offset-4 focus-within:ring-offset-background">
-      <span aria-hidden className={cn("max-w-[150px] truncate border-b-2", valor ? "text-foreground font-medium border-primary" : "text-muted-foreground border-transparent")}>{texto}</span>
-      <ChevronRight aria-hidden className="w-3 h-3 rotate-90 text-muted-foreground" />
-      <select value={valor} onChange={(e) => onChange(e.target.value)} aria-label={rotulo} className="absolute inset-0 w-full opacity-0 cursor-pointer text-foreground bg-card">
-        <option value="">{padrao ?? (valor ? "Todos" : vazio)}</option>
-        {opcoes.map(([id, t]) => <option key={id} value={id}>{t}</option>)}
-      </select>
-    </label>
+    <Popover open={aberto} onOpenChange={setAberto}>
+      <PopoverTrigger aria-label={valor ? `${rotulo}: ${texto}` : rotulo} className={cn("inline-flex items-center gap-1 h-8 text-[13px]", FOCO)}>
+        <span className={cn("max-w-[170px] truncate border-b-2 transition-colors", semVazio && valor ? "text-foreground border-transparent" : valor ? "text-foreground font-medium border-primary" : "text-muted-foreground border-transparent hover:text-foreground")}>{texto}</span>
+        <ChevronRight aria-hidden className={cn("w-3 h-3 text-muted-foreground transition-transform", aberto ? "-rotate-90" : "rotate-90")} />
+      </PopoverTrigger>
+      <PopoverContent align="start" sideOffset={6} className={cn("p-0 rounded-lg shadow-md", busca ? "w-[280px]" : "w-auto min-w-[180px]")}>
+        <Command label={rotulo} defaultValue={itens.find(([id]) => id === valor)?.join("|")} className="focus:outline-none"
+          filter={(item, q) => {
+            const onde = semAcento(item.split("|")[1] ?? "").indexOf(semAcento(q.trim()));
+            return onde < 0 ? 0 : onde === 0 ? 1 : 0.5; // quem começa com o que foi digitado vem primeiro
+          }}>
+          <div className={busca ? "flex items-center gap-2 px-3 border-b border-border" : "sr-only"}>
+            <Search aria-hidden className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+            <Command.Input autoFocus placeholder={`Buscar ${rotulo.toLowerCase()}`} aria-label={`Buscar ${rotulo.toLowerCase()}`}
+              className="w-full h-10 bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none" />
+          </div>
+          <Command.List className="max-h-[300px] overflow-y-auto py-1.5">
+            <Command.Empty className="px-3 py-2 text-[13px] text-muted-foreground">Nada encontrado.</Command.Empty>
+            {itens.map((o) => (
+              <Command.Item key={o[0]} value={o.join("|")} onSelect={() => { onChange(o[0]); setAberto(false); }}
+                className={cn("flex items-center gap-3 px-3 py-1.5 text-[13px] cursor-pointer data-[selected=true]:bg-muted", o[0] === valor ? "text-foreground font-medium" : "text-foreground/85")}>
+                <span className="flex-1 min-w-0 truncate">{o[1]}</span>
+                {o[2] !== undefined && <span className="text-xs tabular-nums font-normal text-muted-foreground">{o[2]}</span>}
+                <Check aria-hidden className={cn("w-3.5 h-3.5 text-primary shrink-0", o[0] !== valor && "invisible")} />
+              </Command.Item>
+            ))}
+          </Command.List>
+        </Command>
+      </PopoverContent>
+    </Popover>
   );
 }
