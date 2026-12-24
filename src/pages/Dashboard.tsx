@@ -8,7 +8,6 @@ import { PresentationMode } from "@/components/dashboard/PresentationMode";
 import { usePresentationMode } from "@/hooks/use-presentation-mode";
 import { useMonthlySnapshots } from "@/hooks/use-monthly-snapshots";
 import { mesDosDados } from "@/lib/month-progress";
-import { exportRecorrentesPDF } from "@/lib/recorrentes-pdf-export";
 import { cn } from "@/lib/utils";
 
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -141,7 +140,7 @@ export function Dashboard({ data, lastUpdated }: { data: DashboardData; lastUpda
           </div>
           <div className="flex gap-5">
             <Acao icone={Download} onClick={exportar} disabled={!lista.length}>Excel</Acao>
-            <Acao icone={FileDown} onClick={() => exportRecorrentesPDF(data, mes, ano, true)}>PDF</Acao>
+            <Acao icone={FileDown} onClick={async () => (await import("@/lib/recorrentes-pdf-export")).exportRecorrentesPDF(data, mes, ano, true)}>PDF</Acao>
           </div>
         </header>
 
@@ -229,7 +228,6 @@ function Cliente({ c, escala, aberto, onAbrir, onAsana }: { c: ClientData; escal
     c.semProjetoAsana && "sem projeto no Asana",
     !!c.tarefasSemEstimativa && `${c.tarefasSemEstimativa} ${c.tarefasSemEstimativa === 1 ? "tarefa" : "tarefas"} sem estimativa`,
     c.creditUsage?.limiteProprio && "limites próprios",
-    c.creditUsage?.alertasAtivos === false && "alertas desligados",
   ].filter(Boolean).join(" · ");
 
   return (

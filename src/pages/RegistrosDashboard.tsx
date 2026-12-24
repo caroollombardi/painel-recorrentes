@@ -1,19 +1,8 @@
 import { useMemo, useState } from "react";
-import {
-  RefreshCw, FileCheck2, Clock, AlertTriangle, CalendarClock, Hourglass, Target,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Legend, LabelList,
-} from "recharts";
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, LabelList } from "recharts";
 import { AppShell } from "@/components/layout/AppShell";
+import { Abas, Aviso, BarrasLista, CEL, Como, dataHora, DICA, EIXO, Escolha, Externo, LINHA, Numero, Pagina, Tabela, Titulo, VERMELHO } from "@/components/minimal";
+import { cn } from "@/lib/utils";
 import { useRegistrosData, type Registro } from "@/hooks/use-registros-data";
 
 // Baseline fixado no diagnóstico da Fundação de IA (registros iniciados de mai a out/2026)
@@ -51,8 +40,12 @@ function concluidosComHora(regs: Registro[]): Registro[] {
   return regs.filter((r) => !r.aberto && r.minutos > 0);
 }
 
+type Serie = "horas" | "medianaHoras" | "comExigencia";
+const asana = (caminho: string) => `https://app.asana.com/0/${caminho}`;
+
 export default function RegistrosDashboard() {
-  const { data, isLoading, error, reload } = useRegistrosData();
+  const { data, isLoading, error } = useRegistrosData();
+  const [serie, setSerie] = useState<Serie>("horas");
   const [periodo, setPeriodo] = useState<string>("6");
   const [documento, setDocumento] = useState<string>("todos");
 
@@ -120,7 +113,6 @@ export default function RegistrosDashboard() {
         mes: rotuloMes(m.mes),
         horas: Math.round(m.horas * 10) / 10,
         comExigencia: m.comExigencia,
-        semExigencia: m.semExigencia,
         medianaHoras: m.medianaMin.length ? Math.round(((mediana(m.medianaMin) ?? 0) / 60) * 10) / 10 : null,
       }));
   }, [noPeriodo]);
@@ -152,281 +144,104 @@ export default function RegistrosDashboard() {
     [noPeriodo],
   );
 
-  const metaAtingida = meta !== null && ind.medianaMin !== null && ind.medianaMin <= meta;
+  const horas = (m: number | null) => Math.round(((m ?? 0) / 60) * 10) / 10;
+  const antigos = filaAberta.filter((r) => r.diasCiclo > 30).length;
 
   return (
     <AppShell>
-      <div>
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h1 className="text-xl font-display font-semibold text-foreground">Registros na Junta</h1>
-              <p className="text-sm text-muted-foreground mt-0.5">
-                Tempo, exigências e fila dos registros de atos societários
-              </p>
-              {data && (
-                <p className="text-xs text-muted-foreground/70 mt-1">
-                  Atualizado hoje às {new Date(data.generatedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
-                  {" · "}Fonte: Asana{" · "}{data.tarefasLidas} tarefas de registro lidas
-                </p>
-              )}
+      <Pagina titulo="Registros na junta" apoio={data && `Asana, ${dataHora(data.generatedAt)}`}
+        acoes={data && <>
+          <Escolha rotulo="Período" semVazio valor={periodo} onChange={setPeriodo} opcoes={[["3", "Últimos 3 meses"], ["6", "Últimos 6 meses"], ["12", "Últimos 12 meses"]]} />
+          <Escolha rotulo="Documento" valor={documento === "todos" ? "" : documento} onChange={(v) => setDocumento(v || "todos")} opcoes={documentos.map((d) => [d, d])} />
+        </>}>
+        {isLoading ? <p className="text-sm text-muted-foreground py-16 text-center">Carregando…</p>
+          : error && !data ? <Aviso>{error}</Aviso>
+          : !data ? null : (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-8 gap-y-6">
+              <Numero rotulo="Em aberto agora" valor={filaAberta.length} apoio={antigos ? `${antigos} há mais de 30 dias` : undefined} />
+              <Numero rotulo="Registros no período" valor={ind.total} apoio={`${ind.concluidos} concluídos`} />
+              <Numero rotulo="Horas por registro" valor={fmtHoras(ind.medianaMin)} ajuda="Mediana dos registros concluídos"
+                apoio={meta !== null ? `meta ${fmtHoras(meta)}` : undefined} />
+              <Numero rotulo="Com exigência" valor={`${ind.pctExigencia}%`} ajuda={`${ind.exigencias} tarefas de exigência. ${ind.maisDeUmProtocolo} registros com mais de um protocolo`} />
+              <Numero rotulo="Dias até concluir" valor={ind.medianaDias ?? "-"} ajuda="Mediana, da primeira tarefa de registro à última concluída" />
             </div>
-            <Button onClick={reload} className="gap-2 bg-[#FB7435] hover:bg-[#e2632b] text-white">
-              <RefreshCw className="w-4 h-4" />
-              Atualizar
-            </Button>
-          </div>
 
-          {isLoading ? (
-            <div className="flex items-center justify-center py-20">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-              <p className="text-xs text-muted-foreground ml-3">Buscando as tarefas de registro no Asana, mês a mês. Pode levar até um minuto...</p>
-            </div>
-          ) : error ? (
-            <div className="p-4 bg-destructive/10 border border-destructive/30 rounded-lg">
-              <p className="text-sm text-destructive">Erro: {error}</p>
-            </div>
-          ) : !data ? null : (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <Select value={periodo} onValueChange={setPeriodo}>
-                  <SelectTrigger className="w-[170px] h-8 text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="3">Últimos 3 meses</SelectItem>
-                    <SelectItem value="6">Últimos 6 meses</SelectItem>
-                    <SelectItem value="12">Últimos 12 meses</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Select value={documento} onValueChange={setDocumento}>
-                  <SelectTrigger className="w-[190px] h-8 text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="todos">Todos os documentos</SelectItem>
-                    {documentos.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+            <section>
+              <Titulo>Em aberto <span className="font-normal text-muted-foreground">do mais antigo para o mais recente</span></Titulo>
+              <div className="mt-2">
+                {!filaAberta.length ? <p className="text-sm text-muted-foreground py-3">Nenhum registro em aberto.</p> : (
+                  <Tabela rolar colunas={["Projeto", "Próxima tarefa", "Com quem", ">Horas", ">Exigências", ">Dias"]}>
+                    {filaAberta.map((r) => (
+                      <tr key={r.key} className={LINHA}>
+                        <td className={CEL}><Externo href={asana(r.projectGid)}>{r.projectName}</Externo><span className="block text-xs text-muted-foreground">{r.documento}</span></td>
+                        <td className={cn(CEL, "max-w-[280px]")}>{r.tarefasAbertas[0] && <Externo href={asana(`0/${r.tarefasAbertas[0].gid}`)}>{r.tarefasAbertas[0].name}</Externo>}</td>
+                        <td className={cn(CEL, "text-muted-foreground")}>{r.responsaveis.join(", ") || "Sem responsável"}</td>
+                        <td className={cn(CEL, "text-right tabular-nums text-muted-foreground whitespace-nowrap")}>{fmtHoras(r.minutos)}</td>
+                        <td className={cn(CEL, "text-right tabular-nums text-muted-foreground")}>{r.exigencias || ""}</td>
+                        <td className={cn(CEL, "text-right tabular-nums", r.diasCiclo > 30 ? VERMELHO : "text-muted-foreground")}>{r.diasCiclo}</td>
+                      </tr>
+                    ))}
+                  </Tabela>
+                )}
               </div>
+            </section>
 
-              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
-                <StatCard icon={FileCheck2} tone="neutral" label="Registros no período"
-                  value={String(ind.total)} hint={`${ind.concluidos} concluídos · ${ind.abertos} em aberto`} />
-                <StatCard icon={Clock} tone="neutral" label="Horas de registro"
-                  value={fmtHoras(ind.minutosTotais)} hint={`cerca de ${fmtHoras(ind.minutosPorMes)} por mês`} />
-                <StatCard icon={Target} tone={metaAtingida ? "success" : "warning"} label="Horas por registro (mediana)"
-                  value={fmtHoras(ind.medianaMin)}
-                  hint={meta !== null ? `meta ${fmtHoras(meta)} · base ${fmtHoras(baseline)}` : undefined} />
-                <StatCard icon={AlertTriangle} tone={ind.pctExigencia > 30 ? "danger" : "warning"} label="Com exigência"
-                  value={`${ind.pctExigencia}%`} hint={`${ind.exigencias} tarefas de exigência · ${ind.maisDeUmProtocolo} com mais de 1 protocolo`} />
-                <StatCard icon={CalendarClock} tone="neutral" label="Dias até concluir (mediana)"
-                  value={ind.medianaDias !== null ? `${ind.medianaDias}` : "-"} hint="da 1ª tarefa de registro à última concluída" />
-                <StatCard icon={Hourglass} tone={filaAberta.length > 0 ? "warning" : "success"} label="Em aberto agora"
-                  value={String(filaAberta.length)} hint={`${filaAberta.filter((r) => r.diasCiclo > 30).length} há mais de 30 dias`} />
+            <section>
+              <Titulo>Mês a mês</Titulo>
+              <div className="mt-4">
+                <Abas<Serie> rotulo="Série do gráfico" valor={serie} onChange={setSerie}
+                  opcoes={[["horas", "Horas"], ["medianaHoras", "Horas por registro"], ["comExigencia", "Com exigência"]]} />
               </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                <section className="bg-card rounded-xl border border-border p-4 shadow-sm">
-                  <h3 className="text-sm font-display font-semibold text-foreground mb-1">Horas de registro por mês</h3>
-                  <p className="text-xs text-muted-foreground mb-3">Pelo mês em que o registro começou</p>
-                  <div className="h-[220px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={porMes} margin={{ left: -10, right: 10, top: 16 }}>
-                        <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-                        <XAxis dataKey="mes" tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
-                        <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11 }} unit="h" />
-                        <Tooltip formatter={(v: number) => [`${v}h`, "Horas"]} />
-                        <Bar dataKey="horas" fill="#FB7435" radius={[4, 4, 0, 0]} maxBarSize={36}>
-                          <LabelList dataKey="horas" position="top" style={{ fontSize: 11, fill: "hsl(var(--foreground))" }} />
-                        </Bar>
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                </section>
-
-                <section className="bg-card rounded-xl border border-border p-4 shadow-sm">
-                  <h3 className="text-sm font-display font-semibold text-foreground mb-1">Registros com e sem exigência</h3>
-                  <p className="text-xs text-muted-foreground mb-3">Quantos registros precisaram responder exigência da junta</p>
-                  <div className="h-[220px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={porMes} margin={{ left: -10, right: 10, top: 16 }}>
-                        <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-                        <XAxis dataKey="mes" tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
-                        <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
-                        <Tooltip />
-                        <Legend wrapperStyle={{ fontSize: 11 }} />
-                        <Bar dataKey="semExigencia" name="Sem exigência" stackId="a" fill="hsl(var(--muted-foreground))" maxBarSize={36} />
-                        <Bar dataKey="comExigencia" name="Com exigência" stackId="a" fill="hsl(var(--destructive))" radius={[4, 4, 0, 0]} maxBarSize={36} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                </section>
+              <div className="h-[190px] mt-4">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={porMes} margin={{ left: 0, right: 8, top: 18 }}>
+                    <XAxis dataKey="mes" {...EIXO} />
+                    <YAxis hide />
+                    <Tooltip cursor={{ fill: "hsl(var(--muted))" }} separator="" contentStyle={DICA}
+                      formatter={(v: number) => [serie === "comExigencia" ? `${v} ${v === 1 ? "registro" : "registros"}` : `${v.toLocaleString("pt-BR")}h`, ""]} />
+                    {serie === "medianaHoras" && meta !== null && (
+                      <ReferenceLine y={horas(meta)} stroke="hsl(var(--muted-foreground))" strokeDasharray="3 3" label={{ value: `meta ${fmtHoras(meta)}`, position: "insideTopRight", fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
+                    )}
+                    <Bar dataKey={serie} fill="hsl(var(--foreground) / 0.2)" maxBarSize={36} isAnimationActive={false}>
+                      <LabelList dataKey={serie} position="top" formatter={(v: number | null) => v?.toLocaleString("pt-BR") ?? ""} style={{ fontSize: 11, fill: "hsl(var(--foreground))" }} />
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
+            </section>
 
-              <section className="bg-card rounded-xl border border-border p-4 shadow-sm">
-                <h3 className="text-sm font-display font-semibold text-foreground mb-1">Horas por registro concluído, mês a mês</h3>
-                <p className="text-xs text-muted-foreground mb-3">
-                  Mediana por mês contra a meta do projeto Fundação de IA ({Math.round(META_REDUCAO * 100)}% abaixo da base de mai a out/2026)
-                </p>
-                <div className="h-[200px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={porMes} margin={{ left: -10, right: 10, top: 16 }}>
-                      <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-                      <XAxis dataKey="mes" tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
-                      <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11 }} unit="h" />
-                      <Tooltip formatter={(v: number) => [`${v}h`, "Mediana"]} />
-                      {meta !== null && (
-                        <ReferenceLine y={Math.round((meta / 60) * 10) / 10} stroke="hsl(var(--success))" strokeDasharray="4 4"
-                          label={{ value: `meta ${fmtHoras(meta)}`, position: "insideTopRight", fontSize: 11 }} />
-                      )}
-                      <Bar dataKey="medianaHoras" fill="#2E6DB4" radius={[4, 4, 0, 0]} maxBarSize={36}>
-                        <LabelList dataKey="medianaHoras" position="top" style={{ fontSize: 11, fill: "hsl(var(--foreground))" }} />
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
+            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-x-16 gap-y-10 items-start">
+              <section className="min-w-0">
+                <Titulo>Mais consumiram horas</Titulo>
+                <div className="mt-2">
+                  <Tabela colunas={["Projeto", ">Horas", ">Exigências"]}>
+                    {maisCustosos.map((r) => (
+                      <tr key={r.key} className={LINHA}>
+                        <td className={CEL}><Externo href={asana(r.projectGid)}>{r.projectName}</Externo><span className="block text-xs text-muted-foreground">{r.documento}, {r.diasCiclo} dias{r.aberto ? " até agora" : ""}</span></td>
+                        <td className={cn(CEL, "text-right tabular-nums whitespace-nowrap")}>{fmtHoras(r.minutos)}</td>
+                        <td className={cn(CEL, "text-right tabular-nums text-muted-foreground")}>{r.exigencias || ""}</td>
+                      </tr>
+                    ))}
+                  </Tabela>
                 </div>
               </section>
-
-              <section className="bg-card rounded-xl border border-border p-4 shadow-sm">
-                <h3 className="text-sm font-display font-semibold text-foreground mb-1">Fila de registros em aberto</h3>
-                <p className="text-xs text-muted-foreground mb-3">Do mais antigo para o mais recente</p>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Projeto</TableHead>
-                      <TableHead>Documento</TableHead>
-                      <TableHead>Responsáveis</TableHead>
-                      <TableHead className="text-right">Dias</TableHead>
-                      <TableHead className="text-right">Horas até agora</TableHead>
-                      <TableHead className="text-right">Exigências</TableHead>
-                      <TableHead>Próxima tarefa</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {filaAberta.map((r) => (
-                      <TableRow key={r.key}>
-                        <TableCell>
-                          <a href={`https://app.asana.com/0/${r.projectGid}`} target="_blank" rel="noopener noreferrer" className="hover:underline">
-                            {r.projectName}
-                          </a>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">{r.documento}</TableCell>
-                        <TableCell className="text-muted-foreground text-xs">{r.responsaveis.join(", ") || "Sem responsável"}</TableCell>
-                        <TableCell className="text-right">
-                          <Badge variant="outline" className={r.diasCiclo > 30 ? "bg-destructive/10 text-destructive border-destructive/20" : ""}>
-                            {r.diasCiclo}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right">{fmtHoras(r.minutos)}</TableCell>
-                        <TableCell className="text-right">{r.exigencias}</TableCell>
-                        <TableCell className="text-xs">
-                          {r.tarefasAbertas[0] && (
-                            <a href={`https://app.asana.com/0/0/${r.tarefasAbertas[0].gid}`} target="_blank" rel="noopener noreferrer" className="hover:underline">
-                              {r.tarefasAbertas[0].name}
-                            </a>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+              <section className="min-w-0">
+                <Titulo>Horas por pessoa</Titulo>
+                <div className="mt-3">
+                  <BarrasLista itens={porResponsavel.map((r) => ({ id: r.nome, rotulo: r.nome, valor: r.minutos, texto: fmtHoras(r.minutos), ajuda: `${r.registros} registros` }))} />
+                </div>
               </section>
+            </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-                <section className="bg-card rounded-xl border border-border p-4 shadow-sm lg:col-span-2">
-                  <h3 className="text-sm font-display font-semibold text-foreground mb-1">Registros que mais consumiram horas</h3>
-                  <p className="text-xs text-muted-foreground mb-3">Os 10 maiores do período: bons casos para alimentar o checklist de pré-protocolo</p>
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Projeto</TableHead>
-                        <TableHead>Documento</TableHead>
-                        <TableHead className="text-right">Horas</TableHead>
-                        <TableHead className="text-right">Exigências</TableHead>
-                        <TableHead className="text-right">Protocolos</TableHead>
-                        <TableHead className="text-right">Dias</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {maisCustosos.map((r) => (
-                        <TableRow key={r.key}>
-                          <TableCell>
-                            <a href={`https://app.asana.com/0/${r.projectGid}`} target="_blank" rel="noopener noreferrer" className="hover:underline">
-                              {r.projectName}
-                            </a>
-                          </TableCell>
-                          <TableCell className="text-muted-foreground">{r.documento}</TableCell>
-                          <TableCell className="text-right font-medium">{fmtHoras(r.minutos)}</TableCell>
-                          <TableCell className="text-right">{r.exigencias}</TableCell>
-                          <TableCell className="text-right">{r.protocolos}</TableCell>
-                          <TableCell className="text-right">{r.diasCiclo}{r.aberto ? "+" : ""}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </section>
-
-                <section className="bg-card rounded-xl border border-border p-4 shadow-sm">
-                  <h3 className="text-sm font-display font-semibold text-foreground mb-1">Horas por responsável</h3>
-                  <p className="text-xs text-muted-foreground mb-3">Quem está executando os registros</p>
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Responsável</TableHead>
-                        <TableHead className="text-right">Horas</TableHead>
-                        <TableHead className="text-right">Registros</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {porResponsavel.map((r) => (
-                        <TableRow key={r.nome}>
-                          <TableCell className="font-medium text-foreground">{r.nome}</TableCell>
-                          <TableCell className="text-right">{fmtHoras(r.minutos)}</TableCell>
-                          <TableCell className="text-right text-muted-foreground">{r.registros}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </section>
-              </div>
-
-              <p className="text-xs text-muted-foreground">
-                Como é calculado: tarefas do Asana com "registro", "protocolo", "exigência", "junta", "JUCEPAR" ou "rerratificação" no nome,
-                agrupadas por projeto e documento (ex.: "5ª ACS"). {ind.pctSemHora}% das tarefas do período estão concluídas sem hora lançada.
-                Quanto mais padronizado o nome das tarefas de registro, mais preciso fica o painel.
-              </p>
-            </>
-          )}
-        </div>
-      </div>
-
+            <Como>
+              <li>Entram as tarefas com "registro", "protocolo", "exigência", "junta", "JUCEPAR" ou "rerratificação" no nome, agrupadas por projeto e documento.</li>
+              <li>A meta de horas por registro é {Math.round(META_REDUCAO * 100)}% abaixo da mediana de maio a outubro de 2026 ({fmtHoras(baseline)}).</li>
+              <li>{ind.pctSemHora}% das tarefas do período foram concluídas sem hora lançada.</li>
+            </Como>
+          </>
+        )}
+      </Pagina>
     </AppShell>
-  );
-}
-
-function StatCard({
-  icon: Icon, tone, label, value, hint,
-}: {
-  icon: any;
-  tone: "neutral" | "success" | "warning" | "danger";
-  label: string;
-  value: string;
-  hint?: string;
-}) {
-  const toneClasses = {
-    neutral: { bg: "bg-muted/50", icon: "text-muted-foreground" },
-    success: { bg: "bg-success/10", icon: "text-success-foreground" },
-    warning: { bg: "bg-warning/10", icon: "text-warning-foreground" },
-    danger: { bg: "bg-destructive/10", icon: "text-destructive" },
-  }[tone];
-
-  return (
-    <div className="bg-card rounded-xl border border-border p-3.5 shadow-sm">
-      <div className="flex items-center gap-2 mb-2">
-        <div className={`p-1.5 rounded-md ${toneClasses.bg}`}>
-          <Icon className={`w-3.5 h-3.5 ${toneClasses.icon}`} />
-        </div>
-        <p className="text-xs text-muted-foreground">{label}</p>
-      </div>
-      <p className="text-xl font-bold text-foreground">{value}</p>
-      {hint && <p className="text-xs text-muted-foreground mt-0.5">{hint}</p>}
-    </div>
   );
 }

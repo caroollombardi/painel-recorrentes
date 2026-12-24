@@ -1,6 +1,6 @@
 import { useMemo, useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronRight, MessageCircle, Send, X } from "lucide-react";
+import { ChevronRight, MessageCircle, RefreshCw, Send, X } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { AppShell } from "@/components/layout/AppShell";
 import { Acao, Escolha, FOCO, Numero, Titulo } from "@/components/minimal";
@@ -13,6 +13,7 @@ import { useMonthlySnapshots } from "@/hooks/use-monthly-snapshots";
 import { supabase } from "@/integrations/supabase/client";
 import { DashboardData } from "@/lib/data-parser";
 import { mesDosDados } from "@/lib/month-progress";
+import { atualizarTudo, useAtualizacao } from "@/lib/atualizar-tudo";
 import { responderPergunta } from "@/lib/assistant-rules";
 import { dadosParaIA } from "@/lib/assistente-dados";
 
@@ -42,6 +43,7 @@ function timeAgo(date: Date): string {
 export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeProps) {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const atualizacao = useAtualizacao();
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState("");
   const [messages, setMessages] = useState<{ role: "user" | "assistant"; text: string }[]>([
@@ -261,11 +263,16 @@ export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeP
             <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">
               {greetingWord}{greetingName ? `, ${greetingName}` : ""}
             </h1>
-            <p className="text-[13px] text-muted-foreground mt-1.5">
-              {lastUpdated ? `Horas e créditos dos mensais atualizados ${timeAgo(lastUpdated).toLowerCase()}` : "Nenhuma importação de clientes recorrentes ainda"}
+            <p role="status" className={cn("text-[13px] mt-1.5", atualizacao.resultado?.erro ? "text-destructive dark:text-red-400" : "text-muted-foreground")}>
+              {atualizacao.rodando ? `Lendo o Asana, ${atualizacao.feitas} de ${atualizacao.total} partes prontas. Você pode usar o painel enquanto isso.`
+                : atualizacao.resultado ? atualizacao.resultado.texto
+                : lastUpdated ? `Horas e créditos dos mensais atualizados ${timeAgo(lastUpdated).toLowerCase()}` : "Os clientes recorrentes ainda não foram lidos"}
             </p>
           </div>
-          <Acao icone={MessageCircle} onClick={() => setChatOpen((v) => !v)}>Assistente</Acao>
+          <div className="flex gap-5">
+            <Acao icone={RefreshCw} onClick={atualizarTudo} disabled={atualizacao.rodando} girando={atualizacao.rodando}>{atualizacao.rodando ? "Atualizando" : "Atualizar"}</Acao>
+            <Acao icone={MessageCircle} onClick={() => setChatOpen((v) => !v)}>Assistente</Acao>
+          </div>
         </header>
 
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-x-8 gap-y-10">

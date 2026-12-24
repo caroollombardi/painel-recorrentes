@@ -1,9 +1,10 @@
 import { Fragment, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ChevronRight, Download, RefreshCw, Search, X } from "lucide-react";
+import { ChevronRight, Download, Search, X } from "lucide-react";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AppShell } from "@/components/layout/AppShell";
-import { Acao, Escolha, FOCO, Numero, Titulo } from "@/components/minimal";
+import { Acao, Aviso, CEL, dataHora, Escolha, Externo, FOCO, LINHA, Numero, Tabela, Titulo } from "@/components/minimal";
+import { paraRedistribuir, pessoasDaCarteira } from "@/lib/redistribuir";
 import { cn } from "@/lib/utils";
 import { useCarteiraData, type ProjetoCarteira, type Situacao } from "@/hooks/use-carteira-data";
 
@@ -33,7 +34,7 @@ const pessoaDe = (p: ProjetoCarteira) => (!p.pendentes ? null : !p.com_quem ? SE
 const areaDe = (p: ProjetoCarteira) => p.area ?? NAO_INFORMADO;
 const contratoDe = (p: ProjetoCarteira) => p.contrato ?? NAO_INFORMADO;
 
-const curto = (n: string) => ([SEM_DONO, REDEFINIR, NAO_INFORMADO].includes(n) ? n : n.split(" ").slice(0, 2).join(" "));
+const curto = (n: string) => ([SEM_DONO, REDEFINIR, NAO_INFORMADO].includes(n) ? n : n.split(" ").slice(0, / d[aeo]s? /i.test(` ${n.split(" ")[1]} `) ? 3 : 2).join(" "));
 const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 /** "FUP - CLIENTE - Projeto" vira "FUP": cliente e projeto já estão na mesma linha. */
 export function passoCurto(tarefa: string, cliente: string, demanda: string): string {
@@ -46,11 +47,15 @@ const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um :
 const hojeSP = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 const diasDesde = (d: string) => Math.max(0, Math.round((Date.parse(hojeSP()) - Date.parse(d)) / 864e5));
 
+/** Dias desde a última tarefa concluída. Nulo enquanto o Asana não foi lido. */
+const semAvancoHa = (p: ProjetoCarteira) => (p.avanco_em ? diasDesde(p.avanco_em) : null);
+const AVISAR_APOS = 15; // com menos dias que isso, a linha não menciona
+
 interface Filtros {
-  busca: string; situacao: string; cliente: string; pessoa: string; area: string; contrato: string;
+  busca: string; situacao: string; cliente: string; pessoa: string; area: string; contrato: string; semAvanco: string;
   tipo: "pontuais" | "continuos" | "todos";
 }
-const VAZIO: Filtros = { busca: "", situacao: "", cliente: "", pessoa: "", area: "", contrato: "", tipo: "pontuais" };
+const VAZIO: Filtros = { busca: "", situacao: "", cliente: "", pessoa: "", area: "", contrato: "", semAvanco: "", tipo: "pontuais" };
 
 function passa(p: ProjetoCarteira, f: Filtros, exceto?: keyof Filtros): boolean {
   const usa = (k: keyof Filtros) => k !== exceto && !!f[k];
@@ -63,6 +68,7 @@ function passa(p: ProjetoCarteira, f: Filtros, exceto?: keyof Filtros): boolean 
   if (usa("pessoa") && pessoaDe(p) !== f.pessoa) return false;
   if (usa("area") && areaDe(p) !== f.area) return false;
   if (usa("contrato") && contratoDe(p) !== f.contrato) return false;
+  if (usa("semAvanco") && (semAvancoHa(p) ?? -1) < Number(f.semAvanco)) return false;
   if (usa("busca") && !norm(`${p.cliente} ${p.demanda}`).includes(norm(f.busca.trim()))) return false;
   return true;
 }
@@ -83,7 +89,7 @@ function agrupar(ps: ProjetoCarteira[], chave: (p: ProjetoCarteira) => string | 
 }
 
 export default function CarteiraDashboard() {
-  const { projetos, historico, carregando, erro, faltaTabela, atualizando, resultado, atualizar } = useCarteiraData();
+  const { projetos, historico, carregando, erro, faltaTabela } = useCarteiraData();
   // Atalho vindo da Início: /carteira?situacao=atrasado
   const [parametros] = useSearchParams();
   const [f, setF] = useState<Filtros>(() => {
@@ -120,12 +126,14 @@ export default function CarteiraDashboard() {
       .map(([cliente, ps]) => ({
         cliente, atrasados: atrasados(ps), semDono: ps.filter(semDono).length,
         projetos: [...ps].sort((a, b) =>
-          (a.atraso_desde ?? "9999").localeCompare(b.atraso_desde ?? "9999")
+          (f.semAvanco ? (a.avanco_em ?? "").localeCompare(b.avanco_em ?? "") : 0)
+          || (a.atraso_desde ?? "9999").localeCompare(b.atraso_desde ?? "9999")
           || (a.proxima_data ?? "9999").localeCompare(b.proxima_data ?? "9999")
           || a.demanda.localeCompare(b.demanda, "pt-BR")),
       }))
-      .sort((a, b) => b.atrasados - a.atrasados || b.projetos.length - a.projetos.length || a.cliente.localeCompare(b.cliente, "pt-BR"));
-  }, [v.lista]);
+      .sort((a, b) => (f.semAvanco ? (a.projetos[0].avanco_em ?? "").localeCompare(b.projetos[0].avanco_em ?? "") : 0)
+        || b.atrasados - a.atrasados || b.projetos.length - a.projetos.length || a.cliente.localeCompare(b.cliente, "pt-BR"));
+  }, [v.lista, f.semAvanco]);
 
   const continuos = projetos.filter((p) => p.continuo).length;
   const fora = [...new Set(projetos.filter((p) => p.fora_portfolio).map((p) => p.cliente))].sort();
@@ -137,7 +145,7 @@ export default function CarteiraDashboard() {
   const comTotal = (barras: Barra[], rotulo: (n: string) => string = (n) => n) =>
     [...barras].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).map((b) => [b.nome, rotulo(b.nome), b.total] as [string, string, number]);
   const filtrando = JSON.stringify(f) !== JSON.stringify(VAZIO);
-  const expandido = (c: string) => todosAbertos || abertos.has(c) || !!f.cliente || f.busca.trim().length > 2;
+  const expandido = (c: string) => todosAbertos || abertos.has(c) || !!f.cliente || !!f.semAvanco || f.busca.trim().length > 2;
 
   const abrir = (c: string) => {
     const novo = todosAbertos ? new Set(grupos.map((g) => g.cliente)) : new Set(abertos);
@@ -150,12 +158,12 @@ export default function CarteiraDashboard() {
     const XLSX = await import("xlsx");
     const linhas = grupos.flatMap((g) => g.projetos).map((p) => ({
       Cliente: p.cliente, Projeto: p.demanda, Contrato: p.contrato ?? "", Área: p.area ?? "",
-      Situação: SITUACAO[p.situacao], "Tarefas pendentes": p.pendentes, "Tarefas atrasadas": p.atrasadas,
+      Situação: SITUACAO[p.situacao], "Dias sem avanço": semAvancoHa(p) ?? "", "Tarefas pendentes": p.pendentes, "Tarefas atrasadas": p.atrasadas,
       "Próximo passo": p.proxima ?? "", Data: dataBR(p.proxima_data), "Com quem": pessoaDe(p) ?? "",
       "Dono do projeto": donoDe(p), Link: p.url ?? "",
     }));
     const ws = XLSX.utils.json_to_sheet(linhas);
-    ws["!cols"] = [30, 46, 16, 14, 20, 10, 10, 50, 12, 24, 24, 40].map((wch) => ({ wch }));
+    ws["!cols"] = [30, 46, 16, 14, 20, 10, 10, 10, 50, 12, 24, 24, 40].map((wch) => ({ wch }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Projetos em aberto");
     XLSX.writeFile(wb, `WSA - Carteira de projetos - ${hojeSP()}.xlsx`);
@@ -168,13 +176,11 @@ export default function CarteiraDashboard() {
           <div>
             <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">Carteira de projetos</h1>
             <p role="status" className="text-[13px] text-muted-foreground mt-1.5">
-              {atualizando ? `${atualizando} Pode levar até 1 minuto.`
-                : resultado ?? (lidoEm && `Asana, ${new Date(lidoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`)}
+              {lidoEm && `Asana, ${dataHora(lidoEm)}`}
             </p>
           </div>
           <div className="flex gap-5">
             {projetos.length > 0 && <Acao icone={Download} onClick={exportar} disabled={!v.lista.length}>Excel</Acao>}
-            <Acao icone={RefreshCw} onClick={atualizar} disabled={!!atualizando || faltaTabela} girando={!!atualizando}>Atualizar</Acao>
           </div>
         </header>
 
@@ -185,7 +191,7 @@ export default function CarteiraDashboard() {
         {carregando ? (
           <p className="text-sm text-muted-foreground py-16 text-center">Carregando…</p>
         ) : !projetos.length ? (
-          !erro && !atualizando && <p className="text-sm text-muted-foreground py-16 text-center">Nenhum projeto carregado. Clique em Atualizar para ler o Asana.</p>
+          !erro && <p className="text-sm text-muted-foreground py-16 text-center">Nenhum projeto carregado. Clique em Atualizar na tela inicial.</p>
         ) : (
           <>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-8 gap-y-6">
@@ -213,6 +219,10 @@ export default function CarteiraDashboard() {
               <Escolha rotulo="Cliente" valor={f.cliente} onChange={(x) => mudar({ cliente: x })} opcoes={comTotal(v.porCliente)} />
               <Escolha rotulo="Área" valor={f.area} onChange={(x) => mudar({ area: x })} opcoes={opcoes(areaDe)} />
               <Escolha rotulo="Contrato" valor={f.contrato} onChange={(x) => mudar({ contrato: x })} opcoes={opcoes(contratoDe)} />
+              {projetos.some((p) => p.avanco_em) && (
+                <Escolha rotulo="Sem avanço" valor={f.semAvanco} onChange={(x) => mudar({ semAvanco: x })}
+                  opcoes={[["15", "Há 15 dias ou mais"], ["30", "Há 30 dias ou mais"], ["60", "Há 60 dias ou mais"], ["90", "Há 90 dias ou mais"]]} />
+              )}
               <Escolha rotulo="Contínuos" valor={f.tipo === "pontuais" ? "" : f.tipo} onChange={(x) => mudar({ tipo: (x || "pontuais") as Filtros["tipo"] })}
                 vazio="Sem contínuos" opcoes={[["todos", "Com contínuos"], ["continuos", "Só contínuos"]]} />
               {filtrando && <Acao icone={X} onClick={() => setF(VAZIO)}>Limpar</Acao>}
@@ -248,6 +258,8 @@ export default function CarteiraDashboard() {
                   </section>
                 )}
 
+                <Redistribuir projetos={projetos} />
+
                 <section>
                   <div className="flex items-baseline justify-between gap-4 pb-2 border-b border-border">
                     <Titulo>Projetos <span aria-live="polite" className="font-normal text-muted-foreground">{v.lista.length}</span></Titulo>
@@ -277,6 +289,7 @@ export default function CarteiraDashboard() {
                 <li>Entram os projetos não concluídos do portfólio CLIENTES. Prospecção e projetos internos ficam fora.</li>
                 <li>Atrasado: tem ao menos uma tarefa pendente com data vencida. O prazo do projeto não é usado.</li>
                 <li>Parado: não tem tarefa pendente, ou nenhuma das pendentes tem data.</li>
+                <li>Sem avanço: dias desde a última tarefa concluída no projeto. Se nenhuma foi concluída no último ano, conta da criação.</li>
                 <li>Aguardando retorno: a próxima tarefa tem "FUP" ou "Aguardando" no nome e está no prazo.</li>
                 <li>Em espera: o projeto está com esse status no Asana, mesmo que tenha tarefa vencida.</li>
                 <li>Sem dono: o projeto não tem responsável no Asana, ou está com alguém marcado como inativo em Configurações, Equipe. Conta junto com as outras situações.</li>
@@ -291,8 +304,51 @@ export default function CarteiraDashboard() {
   );
 }
 
-function Aviso({ children }: { children: React.ReactNode }) {
-  return <p role="alert" className="text-sm text-foreground border-l-2 border-destructive pl-3">{children}</p>;
+/** Quem deveria assumir o que ficou com quem saiu. A troca é feita no Asana. */
+function Redistribuir({ projetos }: { projetos: ProjetoCarteira[] }) {
+  const [de, setDe] = useState("");
+  const itens = useMemo(() => paraRedistribuir(projetos, de), [projetos, de]);
+  const sairam = useMemo(() => paraRedistribuir(projetos).length, [projetos]);
+  const exportar = async () => {
+    const XLSX = await import("xlsx");
+    const ws = XLSX.utils.json_to_sheet(itens.map(({ projeto: p, papeis, sugestao }) => ({
+      Cliente: p.cliente, Projeto: p.demanda, Área: p.area ?? "", Dono: p.dono ?? "", "Próximo passo com": p.com_quem ?? "",
+      "O que trocar": papeis.join(" e "), Sugestão: sugestao?.nome ?? "", "Novo responsável": "", Situação: SITUACAO[p.situacao], Link: p.url ?? "",
+    })));
+    ws["!cols"] = [30, 46, 14, 28, 28, 22, 28, 28, 20, 40].map((wch) => ({ wch }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Redistribuir");
+    XLSX.writeFile(wb, `WSA - Projetos para redistribuir - ${hojeSP()}.xlsx`);
+  };
+  return (
+    <details>
+      <summary className="cursor-pointer w-fit text-sm text-foreground hover:underline underline-offset-4 decoration-border">
+        <span className="font-display font-semibold">Redistribuir</span>{" "}
+        <span className="text-muted-foreground">{plural(sairam, "projeto", "projetos")} com quem saiu</span>
+      </summary>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6">
+        <Escolha rotulo="De quem" valor={de} vazio="De quem já saiu" onChange={setDe} opcoes={pessoasDaCarteira(projetos).map(([n, total]) => [n, curto(n), total])} />
+        {itens.length > 0 && <Acao icone={Download} onClick={exportar}>Excel</Acao>}
+      </div>
+      {!itens.length ? <p className="text-sm text-muted-foreground py-3">Nenhum projeto para redistribuir.</p> : (
+        <Tabela rolar colunas={["Projeto", "O que trocar", "Sugestão"]}>
+          {itens.map(({ projeto: p, papeis, sugestao }) => (
+            <tr key={p.projeto_gid} className={LINHA}>
+              <td className={CEL}><Externo href={p.url}>{p.demanda}</Externo><span className="block text-xs text-muted-foreground">{p.cliente}</span></td>
+              <td className={cn(CEL, "text-muted-foreground")}>
+                {papeis.join(" e ")}
+                {!de && <span className="block text-xs">{curto((papeis.includes("dono") ? p.dono : p.com_quem) ?? "")}</span>}
+              </td>
+              <td className={CEL}>
+                {sugestao ? <>{curto(sugestao.nome)}<span className="block text-xs text-muted-foreground">já atua em {plural(sugestao.projetos, "projeto", "projetos")} do cliente</span></>
+                  : <span className="text-muted-foreground">ninguém mais no cliente</span>}
+              </td>
+            </tr>
+          ))}
+        </Tabela>
+      )}
+    </details>
+  );
 }
 
 /** Barra única: o comprimento é o total, e só a parte atrasada tem cor. */
@@ -336,6 +392,7 @@ function Projetos({ projetos }: { projetos: ProjetoCarteira[] }) {
     <ul className="border-b border-border/60 pb-3">
       {projetos.map((p) => {
         const pessoa = pessoaDe(p);
+        const parado = semAvancoHa(p);
         const semPessoa = pessoa === SEM_DONO || pessoa === REDEFINIR;
         return (
           <li key={p.projeto_gid} className="grid grid-cols-1 md:grid-cols-[minmax(0,5fr)_minmax(0,5fr)_minmax(0,2fr)_84px] gap-x-6 gap-y-0.5 pl-[26px] py-2.5 text-[13px]">
@@ -349,6 +406,7 @@ function Projetos({ projetos }: { projetos: ProjetoCarteira[] }) {
               {p.situacao === "em_espera" && <span className="block text-foreground">Em espera</span>}
               {p.proxima ? <span title={p.proxima}>{passoCurto(p.proxima, p.cliente, p.demanda)}</span> : SITUACAO[p.situacao]}
               {p.pendentes > 1 && ` (+${p.pendentes - 1})`}
+              {parado !== null && parado >= AVISAR_APOS && <span className="block" title={`Última tarefa concluída em ${dataBR(p.avanco_em)}`}>sem avanço há {parado} dias</span>}
             </div>
             <div className="text-muted-foreground">{pessoa && (semPessoa ? <span className="italic">{pessoa}</span> : curto(pessoa))}</div>
             <div className={cn("md:text-right tabular-nums whitespace-nowrap", p.atraso_desde ? "text-destructive dark:text-red-400" : "text-muted-foreground")}
