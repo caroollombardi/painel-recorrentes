@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,8 @@ type Mode = 'login' | 'forgot' | 'reset';
 
 export function Auth() {
   const navigate = useNavigate();
+  // Quem abriu um link direto volta para ele depois de entrar
+  const de = (useLocation().state as { from?: { pathname: string; search?: string } } | null)?.from;
   const { signIn } = useAuth();
 
   const [mode, setMode] = useState<Mode>('login');
@@ -67,7 +69,7 @@ export function Auth() {
       return;
     }
 
-    navigate('/');
+    navigate(de ? `${de.pathname}${de.search ?? ''}` : '/', { replace: true });
   };
 
   const handleForgotPassword = async (e: React.FormEvent) => {
