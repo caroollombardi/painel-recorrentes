@@ -1,4 +1,10 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+// extensão .js obrigatória: o projeto é "type": "module" e a Vercel roda o JS compilado
+import { exigirAdmin, Recusado, supabaseServidor } from "./_lib/acesso.js";
+
+// Funil de prospecção: lê o portfólio no Asana e grava a cópia que o painel mostra.
+// Chamado pela rotina diária da Vercel e pelo botão "Atualizar do Asana" (administradores).
+const COPIA = "__prospeccao_snapshot__";
 
 export const config = { maxDuration: 60 };
 
@@ -439,10 +445,12 @@ async function analisarProjeto(pat: string, project: PortfolioItem): Promise<Ana
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "GET" && req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
   try {
+    const supa = supabaseServidor();
+    await exigirAdmin(req, supa);
+    const [salva] = await supa(`dashboard_data?select=id,data&file_name=eq.${COPIA}&order=updated_at.desc&limit=1`);
     const pat = process.env.ASANA_PAT;
     if (!pat) return res.status(500).json({ error: "ASANA_PAT não configurado" });
 
@@ -458,9 +466,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     );
 
     // Projetos concluídos há mais de 30 dias e sem mudança desde a última leitura não são relidos:
-    // reaproveita a análise que veio da cópia salva (enviada pelo painel no POST).
-    const anteriores: Record<string, AnaliseSalva> =
-      req.method === "POST" && req.body && typeof req.body === "object" ? (req.body.anteriores ?? {}) : {};
+    // reaproveita a análise da cópia salva.
+    const anteriores: Record<string, AnaliseSalva> = Object.fromEntries(
+      ((salva?.data?.items ?? []) as ProspeccaoItem[]).filter((i) => i.statusGeral === "concluido").map((i) => [i.gid, i]),
+    );
+    if (!filtered.length) throw new Error("O Asana não devolveu nenhum projeto de prospecção. A cópia anterior foi mantida.");
     let reaproveitados = 0;
     const analises = await mapWithConcurrency(filtered, CONCURRENCY, async (p) => {
       const salvo = anteriores[p.gid];
@@ -610,7 +620,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (i.areaJuridica) areaJuridicaCounts[i.areaJuridica] = (areaJuridicaCounts[i.areaJuridica] ?? 0) + 1;
     }
 
-    return res.json({
+    const dados = {
       generatedAt: new Date().toISOString(),
       leitura: { projetos: filtered.length, reaproveitados, lidosNoAsana: filtered.length - reaproveitados },
       resumo: {
@@ -638,8 +648,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       pendentes,
       placar,
       items,
-    });
+    };
+    const corpo = { file_name: COPIA, data: dados, updated_at: new Date().toISOString() };
+    await (salva ? supa(`dashboard_data?id=eq.${salva.id}`, { method: "PATCH", prefer: "return=minimal", body: corpo })
+      : supa("dashboard_data", { method: "POST", prefer: "return=minimal", body: corpo }));
+    return res.json(dados);
   } catch (err: unknown) {
+    if (err instanceof Recusado) return res.status(err.status).json({ error: err.message });
     const msg = err instanceof Error ? err.message : String(err);
     console.error("asana-prospeccao:", msg);
     return res.status(500).json({ error: msg });
