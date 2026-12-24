@@ -143,21 +143,11 @@ export function AppShell({ children, actions, defaultCollapsed = false }: AppShe
         )}>
           <button
             onClick={() => navigate(inicio)}
-            className="flex items-center min-w-0 w-full"
+            className={cn("flex items-center min-w-0 w-full", recolhida && "justify-center")}
             aria-label="Ir para o início"
           >
-            {recolhida ? (
-              // O manual da marca pede ao menos 100px para a sigla: recolhida, fica só o W.
-              <span className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center shrink-0">
-                <span className="text-primary-foreground font-display font-bold text-base">W</span>
-              </span>
-            ) : (
-              <img
-                src={wsaLogoDark}
-                alt="WSA"
-                className="w-[104px] h-auto"
-              />
-            )}
+            {/* Recolhida, a sigla fica menor que o mínimo do manual (100px): é o que cabe na faixa */}
+            <img src={wsaLogoDark} alt="WSA" className={cn("h-auto", recolhida ? "w-[50px]" : "w-[104px]")} />
           </button>
         </div>
 
