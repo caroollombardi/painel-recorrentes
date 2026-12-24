@@ -5,6 +5,7 @@ import { Acao, FOCO, Pagina, Titulo } from "@/components/minimal";
 import { Migalhas, NovoProcesso, TelaHub, textoStatus } from "@/components/processos/comum";
 import { useHub, usePermissoes, type ProcessoLista } from "@/lib/processos/dados";
 import { cn } from "@/lib/utils";
+import { CADEIA, explicar, PERGUNTAS, type Explicacao } from "@/lib/processos/cadeia-textos";
 import { NIVEL, TIPO_MACRO, type Macro, type TipoMacro } from "@/lib/processos/tipos";
 
 /** N1: a cadeia. Clicar num macroprocesso (N2) mostra os processos dele (N3 a N5). */
@@ -15,6 +16,7 @@ export default function Cadeia() {
   const [params, setParams] = useSearchParams();
   const [novo, setNovo] = useState(false);
   const aberto = hub.macros.find((m) => m.id === params.get("macro"));
+  const explicacao = aberto && explicar(aberto.nome);
   const ativos = hub.processos.filter((p) => !p.arquivado_em);
   const quantos = (m: Macro) => ativos.filter((p) => p.macroprocesso_id === m.id).length;
 
@@ -35,6 +37,7 @@ export default function Cadeia() {
     <TelaHub hub={hub}>
       <Pagina titulo="Cadeia de valor" apoio={<Migalhas itens={[["Processos", "/processos"], ["Cadeia de valor"]]} />}
         acoes={edita && <Acao icone={Pencil} onClick={() => navegar("/processos/estrutura")}>Editar estrutura</Acao>}>
+        <Explica texto={CADEIA} />
         <div className="space-y-2">
           <Faixa titulo={TIPO_MACRO.estrategico} texto="direcionam a operação"><div className="grid grid-cols-2 lg:grid-cols-5 gap-2">{faixa("estrategico").map((m) => item(m))}</div></Faixa>
           <p aria-hidden className="text-center text-muted-foreground leading-none">↓</p>
@@ -48,6 +51,7 @@ export default function Cadeia() {
               <Titulo>{aberto.nome}</Titulo>{edita && <Acao icone={Plus} onClick={() => setNovo(true)}>Novo processo</Acao>}
             </div>
             {aberto.descricao && <p className="text-[13px] text-muted-foreground mt-2">{aberto.descricao}</p>}
+            {explicacao && <div className="py-4"><Explica texto={explicacao} /></div>}
             <Arvore processos={ativos.filter((p) => p.macroprocesso_id === aberto.id)} status={veTudo} />
           </section>
         )}
@@ -55,6 +59,9 @@ export default function Cadeia() {
       {novo && <NovoProcesso hub={hub} aberto inicial={{ macro: aberto?.id }} aoFechar={() => setNovo(false)} aoCriar={(id) => navegar(`/processos/${id}`)} />}
     </TelaHub>
   );
+}
+function Explica({ texto }: { texto: Explicacao }) {
+  return <dl className="grid grid-cols-1 md:grid-cols-3 gap-x-8 gap-y-4">{PERGUNTAS.map((p, i) => <div key={p}><dt className="text-sm font-display font-semibold text-foreground">{p}</dt><dd className="text-[13px] leading-relaxed text-muted-foreground mt-1">{texto[i]}</dd></div>)}</dl>;
 }
 function Faixa({ titulo, texto, children }: { titulo: string; texto: string; children: React.ReactNode }) {
   return <section className="grid grid-cols-1 lg:grid-cols-[130px_1fr] gap-x-6 gap-y-2 items-center py-2"><div><h2 className="text-sm font-display font-semibold text-foreground">{titulo}</h2><p className="text-xs text-muted-foreground">{texto}</p></div>{children}</section>;
