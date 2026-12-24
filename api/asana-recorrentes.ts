@@ -142,6 +142,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ ...resumo, mantido: true, motivo: "A nova leitura tem menos horas do que o histórico. O histórico foi mantido." });
     }
 
+    // Mês corrente: leitura com falha não substitui uma mais completa do mesmo mês
+    if (corrente && falhas.length) {
+      const [atual] = await supa(`dashboard_data?select=mes:data->>mes,horas:data->totalHoras&file_name=eq.${ARQUIVO_DADOS}&limit=1`);
+      if (atual?.mes === mes && dados.totalHoras < Number(atual.horas)) {
+        return res.status(200).json({ ...resumo, ok: false, erro: "O Asana não devolveu todos os projetos. Os dados anteriores foram mantidos." });
+      }
+    }
+
     const agora = new Date().toISOString();
     if (corrente) {
       // A lista de contratos que as telas usam é sempre a do cadastro
