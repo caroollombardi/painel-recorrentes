@@ -276,10 +276,10 @@ function Barras({ valores, fmt, max, rotulos, destaque }: {
       {valores.map((v, i) => (
         <div key={i} className="flex-1 h-full flex flex-col justify-end items-center gap-1">
           <span className="text-[9px] tabular-nums text-muted-foreground">{v == null ? "" : fmt(v)}</span>
-          <div
-            className={cn("w-full", i === destaque ? "bg-foreground/70" : "bg-foreground/15")}
-            style={{ height: `${v == null ? 0 : Math.max(4, (v / teto) * 100)}%` }}
-          />
+          <div className="flex-1 min-h-0 w-full flex items-end">
+            <div className={cn("w-full", i === destaque ? "bg-foreground/70" : "bg-foreground/15")}
+              style={{ height: `${v == null ? 0 : Math.max(4, (v / teto) * 100)}%` }} />
+          </div>
           <span className="text-[9px] text-muted-foreground">{rotulos[i]}</span>
         </div>
       ))}
