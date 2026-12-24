@@ -2,7 +2,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import Auth from "./pages/Auth";
@@ -11,7 +11,6 @@ import Home from "./pages/Home";
 import Dashboard from "./pages/Dashboard";
 import Users from "./pages/Users";
 import Settings from "./pages/Settings";
-import Metas2026 from "./pages/Metas2026";
 import ProspeccaoDashboard from "./pages/ProspeccaoDashboard";
 import RegistrosDashboard from "./pages/RegistrosDashboard";
 import IndicadoresArea from "./pages/IndicadoresArea";
@@ -23,9 +22,9 @@ import { useDashboardData } from "@/hooks/use-dashboard-data";
 const queryClient = new QueryClient();
 
 function AppRoutes() {
-  const { user, rolesCarregados, somenteIndicadores } = useAuth();
+  const { user, rolesCarregados, desativado, somenteIndicadores } = useAuth();
   // Os dados de recorrentes (valores de contrato) só são buscados para quem pode vê-los.
-  const podeVerRecorrentes = !!user && rolesCarregados && !somenteIndicadores;
+  const podeVerRecorrentes = !!user && rolesCarregados && !desativado && !somenteIndicadores;
   const { dashboardData, isLoading, updateData, lastUpdated } = useDashboardData(podeVerRecorrentes);
 
   if (isLoading) {
@@ -92,19 +91,12 @@ function AppRoutes() {
       <Route
         path="/settings"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'socio', 'gestao']}>
+          <ProtectedRoute requireAdmin>
             <Settings />
           </ProtectedRoute>
         }
       />
-      <Route
-        path="/metas-2026"
-        element={
-          <ProtectedRoute allowedRoles={['socio', 'gestao']}>
-            <Metas2026 />
-          </ProtectedRoute>
-        }
-      />
+      <Route path="/metas-2026" element={<Navigate to="/" replace />} />
       <Route
         path="/prospeccao"
         element={
