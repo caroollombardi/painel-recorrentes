@@ -89,3 +89,99 @@ export function Escolha({ rotulo, valor, vazio = rotulo, padrao, semVazio, opcoe
     </Popover>
   );
 }
+
+/** Cabeçalho e largura iguais em todas as telas. */
+export function Pagina({ titulo, apoio, acoes, children }: {
+  titulo: string; apoio?: React.ReactNode; acoes?: React.ReactNode; children: React.ReactNode;
+}) {
+  return (
+    <div className="max-w-[1120px] mx-auto pt-4 pb-10 space-y-10">
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div>
+          <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">{titulo}</h1>
+          {apoio && <p role="status" className="text-[13px] text-muted-foreground mt-1.5">{apoio}</p>}
+        </div>
+        {acoes && <div className="flex flex-wrap items-center gap-x-5 gap-y-1">{acoes}</div>}
+      </header>
+      {children}
+    </div>
+  );
+}
+
+export function Aviso({ children }: { children: React.ReactNode }) {
+  return <p role="alert" className="text-sm text-foreground border-l-2 border-destructive pl-3">{children}</p>;
+}
+
+/** Abas de texto: a escolhida fica com o traço laranja. */
+export function Abas<T extends string>({ rotulo, valor, opcoes, onChange }: {
+  rotulo: string; valor: T | ""; opcoes: readonly (readonly [T, string, number?])[]; onChange: (v: T) => void;
+}) {
+  return (
+    <div role="group" aria-label={rotulo} className="flex flex-wrap gap-x-6 gap-y-1">
+      {opcoes.map(([id, texto, n]) => (
+        <button key={id} type="button" onClick={() => onChange(id)} aria-pressed={valor === id}
+          className={cn("text-sm pb-1 border-b-2 transition-colors", FOCO, "rounded-none",
+            valor === id ? "font-semibold text-foreground border-primary" : "text-muted-foreground border-transparent hover:text-foreground")}>
+          {texto}{n !== undefined && <span className="ml-1.5 font-normal tabular-nums text-muted-foreground">{n}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Tabela só com linhas finas. Coluna que começa com ">" fica alinhada à direita. */
+export function Tabela({ colunas, rolar, children }: { colunas: string[]; rolar?: boolean; children: React.ReactNode }) {
+  return (
+    <div className={cn("overflow-x-auto", rolar && "max-h-[360px] overflow-y-auto")}>
+      <table className={cn("w-full text-[13px]", colunas.length > 3 && "min-w-[640px]")}>
+        <thead>
+          <tr>{colunas.map((c, i) => (
+            <th key={i} className={cn("py-2 pr-4 last:pr-1 font-normal text-xs text-muted-foreground whitespace-nowrap border-b border-border", c[0] === ">" ? "text-right" : "text-left")}>{c.replace(/^>/, "")}</th>
+          ))}</tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+  );
+}
+export const LINHA = "border-b border-border/60";
+export const CEL = "py-2.5 pr-4 last:pr-1 align-top";
+export const VERMELHO = "text-destructive dark:text-red-400";
+
+export function Externo({ href, children }: { href: string | null | undefined; children: React.ReactNode }) {
+  if (!href || !/^https:\/\//.test(href)) return <span className="text-foreground">{children}</span>;
+  return <a href={href} target="_blank" rel="noopener noreferrer" className="text-foreground hover:underline underline-offset-4 decoration-primary">{children}</a>;
+}
+
+/** Lista de barras na horizontal. Com `onClick`, cada barra filtra. */
+export function BarrasLista({ itens, ativo, onClick }: {
+  itens: { id: string; rotulo: string; valor: number; texto?: string; ajuda?: string; alerta?: boolean }[]; ativo?: string | null; onClick?: (id: string) => void;
+}) {
+  const maior = Math.max(1, ...itens.map((i) => i.valor));
+  const Peca = onClick ? "button" : "div";
+  return (
+    <div>
+      {itens.map((i) => (
+        <Peca key={i.id} title={i.ajuda} onClick={onClick ? () => onClick(i.id) : undefined} aria-pressed={onClick ? ativo === i.id : undefined}
+          className={cn("group w-full grid grid-cols-[minmax(0,150px)_1fr_auto] items-center gap-4 py-1.5 text-left transition-opacity", onClick && FOCO, ativo && ativo !== i.id && "opacity-40")}>
+          <span className={cn("text-[13px] text-foreground truncate", onClick && "group-hover:underline underline-offset-4 decoration-border")}>{i.rotulo}</span>
+          <span className="flex h-1.5" aria-hidden><span className={i.alerta ? "bg-destructive dark:bg-red-400" : "bg-foreground/20"} style={{ width: `${(i.valor / maior) * 100}%` }} /></span>
+          <span className="text-[13px] tabular-nums text-right text-muted-foreground min-w-[28px]">{i.texto ?? i.valor}</span>
+        </Peca>
+      ))}
+    </div>
+  );
+}
+
+export function Como({ titulo = "Como os números são calculados", children }: { titulo?: string; children: React.ReactNode }) {
+  return (
+    <details className="text-[13px] text-muted-foreground">
+      <summary className="cursor-pointer hover:text-foreground w-fit">{titulo}</summary>
+      <ul className="mt-3 space-y-1.5 max-w-[75ch]">{children}</ul>
+    </details>
+  );
+}
+
+export const EIXO = { tickLine: false, axisLine: false, tick: { fontSize: 11, fill: "hsl(var(--muted-foreground))" } } as const;
+export const DICA = { fontSize: 12, borderRadius: 8, border: "1px solid hsl(var(--border))", background: "hsl(var(--card))" } as const;
+export const dataHora = (d: Date | string) => new Date(d).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
