@@ -17,6 +17,18 @@
     {
       "path": "/api/sync-carteira",
       "schedule": "20 9 * * *"
+    },
+    {
+      "path": "/api/asana-recorrentes",
+      "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/asana-recorrentes?mes=anterior",
+      "schedule": "20 10 * * *"
+    },
+    {
+      "path": "/api/asana-prospeccao",
+      "schedule": "40 10 * * *"
     }
   ]
 }
