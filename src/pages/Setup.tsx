@@ -149,7 +149,7 @@ export function Setup() {
         <div className="container py-4">
           <img 
             src={wsaLogo} 
-            alt="Wolff e Scripes Advogados" 
+            alt="WSA" 
             className="h-11 object-contain dark:invert"
           />
         </div>
@@ -256,7 +256,7 @@ export function Setup() {
       {/* Footer */}
       <footer className="border-t border-border bg-card/50 py-4">
         <div className="container text-center text-sm text-muted-foreground">
-          Wolff e Scripes Advogados • Sistema de Gestão
+          WSA • Sistema de Gestão
         </div>
       </footer>
     </div>

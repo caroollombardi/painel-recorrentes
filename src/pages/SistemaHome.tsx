@@ -13,6 +13,7 @@ import { useMonthlySnapshots } from "@/hooks/use-monthly-snapshots";
 import { supabase } from "@/integrations/supabase/client";
 import { DashboardData } from "@/lib/data-parser";
 import { responderPergunta } from "@/lib/assistant-rules";
+import { dadosParaIA } from "@/lib/assistente-dados";
 
 interface SistemaHomeProps {
   dashboardData: DashboardData | null;
@@ -43,8 +44,9 @@ export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeP
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState("");
   const [messages, setMessages] = useState<{ role: "user" | "assistant"; text: string }[]>([
-    { role: "assistant", text: "Oi! Pergunte sobre contratos, horas ou prospecção. Digite \"ajuda\" pra ver exemplos." },
+    { role: "assistant", text: "Oi! Pergunte sobre clientes, projetos, horas ou prospecção." },
   ]);
+  const [pensando, setPensando] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const { data: prospeccaoData, isLoading: lendoProspeccao } = useProspeccaoData();
@@ -212,18 +214,44 @@ export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeP
 
   useEffect(() => {
     if (chatOpen) messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, chatOpen]);
+  }, [messages, chatOpen, pensando]);
 
-  const handleAsk = (e: React.FormEvent) => {
+  // Pergunta para a IA. Enquanto a chave não existe na Vercel, valem as respostas fixas.
+  const handleAsk = async (e: React.FormEvent) => {
     e.preventDefault();
     const pergunta = chatInput.trim();
-    if (!pergunta) return;
-    const resposta = responderPergunta(pergunta, {
-      recorrentes,
-      prospeccao: { total: prospeccao.total, semMotivo: prospeccao.semMotivo, porResponsavel: prospeccaoData?.porResponsavel ?? {} },
-    });
-    setMessages((m) => [...m, { role: "user", text: pergunta }, { role: "assistant", text: resposta }]);
+    if (!pergunta || pensando) return;
+    const conversa = [...messages, { role: "user" as const, text: pergunta }];
+    setMessages(conversa);
     setChatInput("");
+    setPensando(true);
+    let resposta: string;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const r = await fetch("/api/assistente", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token ?? ""}` },
+        body: JSON.stringify({
+          mensagens: conversa.map((m) => ({ role: m.role, content: m.text })),
+          dados: dadosParaIA({
+            recorrentes: dashboardData, recorrentesEm: lastUpdated, projetos, prospeccao: prospeccaoData,
+            registrosParados: registrosData ? registrosParados : null,
+          }),
+        }),
+      });
+      const j = await r.json();
+      if (j.ok) resposta = j.texto;
+      else if (j.desligado) {
+        resposta = responderPergunta(pergunta, {
+          recorrentes,
+          prospeccao: { total: prospeccao.total, semMotivo: prospeccao.semMotivo, porResponsavel: prospeccaoData?.porResponsavel ?? {} },
+        });
+      } else resposta = j.erro || "Não consegui responder agora.";
+    } catch {
+      resposta = "Não consegui responder agora. Confira a conexão e tente de novo.";
+    }
+    setMessages((m) => [...m, { role: "assistant", text: resposta }]);
+    setPensando(false);
   };
 
   const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -366,6 +394,7 @@ export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeP
                 </span>
               </div>
             ))}
+            {pensando && <p role="status" className="text-sm text-muted-foreground">Consultando os dados…</p>}
             <div ref={messagesEndRef} />
           </div>
           <form onSubmit={handleAsk} className="flex items-center gap-2 p-3 border-t border-border">

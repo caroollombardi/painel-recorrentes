@@ -322,7 +322,7 @@ export function Users() {
               <div className="flex items-center gap-6">
                 <img
                   src={wsaLogo}
-                  alt="Wolff e Scripes Advogados"
+                  alt="WSA"
                   className="h-11 object-contain dark:invert"
                 />
                 <div className="h-6 w-px bg-border" />
@@ -633,7 +633,7 @@ export function Users() {
         {/* Footer */}
         <footer className="border-t border-border bg-card/50 py-6">
           <div className="container text-center text-sm text-muted-foreground">
-            Wolff e Scripes Advogados • Sistema de Gestão
+            WSA • Sistema de Gestão
           </div>
         </footer>
       </>

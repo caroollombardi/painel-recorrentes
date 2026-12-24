@@ -954,7 +954,7 @@ export default function Metas2026() {
       {/* Footer */}
       <footer className="border-t border-border bg-card/50 py-6">
         <div className="container text-center text-sm text-muted-foreground">
-          Wolff e Scripes Advogados • Metas 2026 — Área Estratégica Restrita
+          WSA • Metas 2026 — Área Estratégica Restrita
         </div>
       </footer>
       </>

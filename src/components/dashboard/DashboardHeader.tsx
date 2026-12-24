@@ -60,7 +60,7 @@ export function DashboardHeader({ activeTab, showValues, onShowValuesChange, onP
             <div className="flex items-center gap-3 shrink-0 cursor-pointer" onClick={() => navigate("/")}>
               <img
                 src={isDark ? wsaLogoDark : wsaLogo}
-                alt="Wolff e Scripes Advogados"
+                alt="WSA"
                 className="object-contain h-11 sm:h-12"
               />
             </div>

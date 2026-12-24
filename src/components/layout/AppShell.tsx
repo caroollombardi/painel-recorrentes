@@ -154,7 +154,7 @@ export function AppShell({ children, actions, defaultCollapsed = false }: AppShe
             ) : (
               <img
                 src={wsaLogoDark}
-                alt="Wolff e Scripes Advogados"
+                alt="WSA"
                 className="w-[104px] h-auto"
               />
             )}
@@ -181,7 +181,7 @@ export function AppShell({ children, actions, defaultCollapsed = false }: AppShe
           <div className="absolute inset-0 bg-foreground/40" onClick={() => setMenuMobile(false)} />
           <aside className="relative w-64 bg-sidebar flex flex-col">
             <div className="flex items-center justify-between h-20 px-5 shrink-0">
-              <img src={wsaLogoDark} alt="Wolff e Scripes Advogados" className="w-[104px] h-auto" />
+              <img src={wsaLogoDark} alt="WSA" className="w-[104px] h-auto" />
               <button onClick={() => setMenuMobile(false)} aria-label="Fechar menu">
                 <X className="w-5 h-5 text-sidebar-foreground" />
               </button>

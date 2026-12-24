@@ -23,17 +23,18 @@ export function Acao({ icone: Icone, girando, children, ...props }: {
   );
 }
 
-/** Número grande com o nome embaixo. Com `ativo` definido funciona como filtro; sem ele, como atalho. */
+/** Número grande com o nome embaixo. Com `ativo` definido funciona como filtro; só com `onClick`, como atalho; sem nada, é só leitura. */
 export function Numero({ rotulo, valor, ajuda, apoio, ativo, alerta, onClick }: {
-  rotulo: string; valor: number | string; ajuda?: string; apoio?: string; ativo?: boolean; alerta?: boolean; onClick: () => void;
+  rotulo: string; valor: number | string; ajuda?: string; apoio?: string; ativo?: boolean; alerta?: boolean; onClick?: () => void;
 }) {
+  const Peca = onClick ? "button" : "div";
   return (
-    <button onClick={onClick} aria-pressed={ativo} title={ajuda} className={cn("group self-start text-left min-w-0", FOCO)}>
+    <Peca onClick={onClick} aria-pressed={onClick ? ativo : undefined} title={ajuda} className={cn("group self-start text-left min-w-0", FOCO)}>
       <span className={cn("block text-[34px] font-display font-semibold tabular-nums leading-none tracking-tight whitespace-nowrap", alerta && valor !== 0 ? "text-destructive dark:text-red-400" : "text-foreground")}>{valor}</span>
       <span className={cn("inline-block text-[13px] mt-2 pb-1 border-b-2 transition-colors",
-        ativo ? "text-foreground border-primary" : "text-muted-foreground border-transparent group-hover:text-foreground")}>{rotulo}</span>
+        ativo ? "text-foreground border-primary" : "text-muted-foreground border-transparent", onClick && !ativo && "group-hover:text-foreground")}>{rotulo}</span>
       {apoio && <span className="block text-[13px] text-muted-foreground">{apoio}</span>}
-    </button>
+    </Peca>
   );
 }
 
