@@ -487,13 +487,6 @@ export default function ProspeccaoDashboard() {
         )}
       </div>
 
-      <footer className="border-t border-border py-4 mt-8">
-        <div className="container text-center text-xs text-muted-foreground">
-          <a href="https://wolffescripes.com.br" target="_blank" rel="noopener noreferrer" className="hover:text-foreground transition-colors">
-            WSA
-          </a>
-        </div>
-      </footer>
     </AppShell>
   );
 }

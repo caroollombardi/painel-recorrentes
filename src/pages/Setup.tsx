@@ -252,13 +252,6 @@ export function Setup() {
           </CardContent>
         </Card>
       </main>
-
-      {/* Footer */}
-      <footer className="border-t border-border bg-card/50 py-4">
-        <div className="container text-center text-sm text-muted-foreground">
-          WSA • Sistema de Gestão
-        </div>
-      </footer>
     </div>
   );
 }

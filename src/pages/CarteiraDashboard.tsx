@@ -133,6 +133,9 @@ export default function CarteiraDashboard() {
   const lidoEm = projetos.length ? projetos.reduce((m, p) => (p.sincronizado_em < m ? p.sincronizado_em : m), projetos[0].sincronizado_em) : null;
   const opcoes = (chave: (p: ProjetoCarteira) => string | null) =>
     [...new Set(projetos.map(chave))].filter((x): x is string => !!x).sort((a, b) => a.localeCompare(b, "pt-BR")).map((x) => [x, curto(x)] as [string, string]);
+  // Mostra quantos projetos cada um tem com os outros filtros ligados
+  const comTotal = (barras: Barra[], rotulo: (n: string) => string = (n) => n) =>
+    [...barras].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).map((b) => [b.nome, rotulo(b.nome), b.total] as [string, string, number]);
   const filtrando = JSON.stringify(f) !== JSON.stringify(VAZIO);
   const expandido = (c: string) => todosAbertos || abertos.has(c) || !!f.cliente || f.busca.trim().length > 2;
 
@@ -206,8 +209,8 @@ export default function CarteiraDashboard() {
               </label>
               <Escolha rotulo="Situação" valor={f.situacao} onChange={(x) => mudar({ situacao: x })}
                 opcoes={[...FAIXAS.map((x) => [x.id, x.rotulo] as [string, string]), ["sem_dono", "Sem dono"]]} />
-              <Escolha rotulo="Pessoa" valor={f.pessoa} onChange={(x) => mudar({ pessoa: x })} opcoes={opcoes(pessoaDe)} />
-              <Escolha rotulo="Cliente" valor={f.cliente} onChange={(x) => mudar({ cliente: x })} opcoes={[...new Set(projetos.map((p) => p.cliente))].sort((a, b) => a.localeCompare(b, "pt-BR")).map((x) => [x, x])} />
+              <Escolha rotulo="Pessoa" valor={f.pessoa} onChange={(x) => mudar({ pessoa: x })} opcoes={comTotal(v.porPessoa, curto)} />
+              <Escolha rotulo="Cliente" valor={f.cliente} onChange={(x) => mudar({ cliente: x })} opcoes={comTotal(v.porCliente)} />
               <Escolha rotulo="Área" valor={f.area} onChange={(x) => mudar({ area: x })} opcoes={opcoes(areaDe)} />
               <Escolha rotulo="Contrato" valor={f.contrato} onChange={(x) => mudar({ contrato: x })} opcoes={opcoes(contratoDe)} />
               <Escolha rotulo="Contínuos" valor={f.tipo === "pontuais" ? "" : f.tipo} onChange={(x) => mudar({ tipo: (x || "pontuais") as Filtros["tipo"] })}
