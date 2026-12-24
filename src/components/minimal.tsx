@@ -91,13 +91,14 @@ export function Escolha({ rotulo, valor, vazio = rotulo, padrao, semVazio, opcoe
 }
 
 /** Cabeçalho e largura iguais em todas as telas. */
-export function Pagina({ titulo, apoio, acoes, children }: {
-  titulo: string; apoio?: React.ReactNode; acoes?: React.ReactNode; children: React.ReactNode;
+export function Pagina({ titulo, caminho, apoio, acoes, children }: {
+  titulo: string; caminho?: React.ReactNode; apoio?: React.ReactNode; acoes?: React.ReactNode; children: React.ReactNode;
 }) {
   return (
     <div className="max-w-[1120px] mx-auto pt-4 pb-10 space-y-10">
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div>
+          {caminho && <div className="mb-3">{caminho}</div>}
           <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">{titulo}</h1>
           {apoio && <p role="status" className="text-[13px] text-muted-foreground mt-1.5">{apoio}</p>}
         </div>
