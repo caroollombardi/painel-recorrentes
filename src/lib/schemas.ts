@@ -65,6 +65,8 @@ const clientDataSchema = z.object({
   horasProvisionadas: z.number().optional(),
   valorProvisionado: z.number().optional(),
   tarefasSemEstimativa: z.number().optional(),
+  semProjetoAsana: z.boolean().optional(),
+  erroAsana: z.boolean().optional(),
 });
 
 // Schema for MonthProgress
@@ -77,6 +79,8 @@ const monthProgressSchema = z.object({
 
 // Schema for DashboardData
 export const dashboardDataSchema = z.object({
+  mes: z.string().optional(),
+  semValor: z.array(z.object({ nome: z.string(), horas: z.number() })).optional(),
   clients: z.array(clientDataSchema),
   totalHoras: z.number(),
   totalValor: z.number(),
