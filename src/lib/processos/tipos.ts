@@ -33,7 +33,7 @@ export interface Processo {
 
 export interface Raia { id: string; nome: string; tipo: keyof typeof TIPO_RAIA; ordem: number; tamanho: number }
 export interface Documento { tipo: keyof typeof TIPO_DOC; titulo: string; url: string }
-export const CAMPOS_TEXTO = ["codigo", "descricao", "cargo", "aprovador", "instrucoes", "entradas", "saidas", "sla", "criterios", "regras", "excecoes", "riscos", "controles", "sistemas", "indicadores", "automacao"] as const;
+export const CAMPOS_TEXTO = ["codigo", "descricao", "cargo", "aprovador", "instrucoes", "modelo", "entradas", "saidas", "sla", "criterios", "regras", "excecoes", "riscos", "controles", "sistemas", "indicadores", "automacao"] as const;
 export type CampoTexto = (typeof CAMPOS_TEXTO)[number];
 export interface Atividade extends Record<CampoTexto, string | null> {
   id: string; chave: string; raia_id: string; tipo: TipoForma; nome: string; x: number; y: number; largura: number; altura: number;

@@ -1,13 +1,21 @@
 // O que é, para que serve e por que existe cada parte da cadeia de valor.
 // A busca é pelo começo do nome, então ajustar o nome em Estrutura não apaga o texto.
-export type Explicacao = [oQueE: string, paraQue: string, porQue: string];
-export const PERGUNTAS = ["O que é", "Para que serve", "Por que existe"] as const;
+export type Explicacao = [oQueE: string, paraQue: string, porQue: string, nome?: string];
+export const PERGUNTAS = ["O que é", "Para que serve", "Por que existe", "Por que esse nome"] as const;
 
 export const CADEIA: Explicacao = [
   "O mapa do que o escritório faz.",
   "Achar como se faz cada coisa.",
   "Para o conhecimento ficar na casa.",
+  "Cada etapa é um elo: soma valor à anterior, como numa corrente, até chegar ao cliente. O termo é de Michael Porter, professor de Harvard (1985).",
 ];
+
+/** Quanto da cadeia já está escrito. O processo de exemplo não conta. */
+export function cobertura(macros: { id: string; ativo: boolean }[], processos: { macroprocesso_id: string | null; demonstrativo: boolean; arquivado_em: string | null }[]) {
+  const temas = macros.filter((m) => m.ativo), reais = processos.filter((p) => !p.arquivado_em && !p.demonstrativo);
+  const por = (id: string) => reais.filter((p) => p.macroprocesso_id === id).length;
+  return { processos: reais.length, temas: temas.length, escritos: temas.filter((m) => por(m.id) > 0).length, por };
+}
 
 const TEXTOS: [inicio: string, texto: Explicacao][] = [
   ["planejamento estrat", ["Onde o escritório quer chegar.", "Orientar as prioridades.", "Sem direção, cada área puxa para um lado."]],
