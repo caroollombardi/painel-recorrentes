@@ -418,3 +418,7 @@ insert into ph_documentos (atividade_id, tipo, titulo, url) values
  ('3af0da39-79ba-56c9-ab3c-0a4283009785', 'asana', 'Modelo de projeto no Asana (exemplo)', 'https://exemplo.invalid/modelo'),
  ('8aba7ab6-a418-58a2-bade-3195015b2466', 'sharepoint', 'Pasta de modelos (exemplo)', 'https://exemplo.invalid/modelos');
 end $$;
+
+-- Confere já as ligações entre atividades e raias. O Supabase executa o arquivo de uma vez só e, no fim,
+-- altera as tabelas novas; com conferência pendente, ele recusa.
+set constraints all immediate;
