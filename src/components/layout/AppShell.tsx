@@ -2,11 +2,12 @@ import { ReactNode, useCallback, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
   Home, Users, Filter as FunnelIcon, Settings as SettingsIcon,
-  UsersRound, PanelLeftClose, PanelLeft, Menu, X, Gauge, FileCheck2, FolderKanban, Moon, Sun, LogOut, Search, Workflow, Network, Library, SlidersHorizontal,
+  UsersRound, PanelLeftClose, PanelLeft, Menu, X, Gauge, FileCheck2, FolderKanban, Moon, Sun, LogOut, Search, Workflow, Network, Library, SlidersHorizontal, TrendingUp,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/hooks/use-theme";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { nomeDoEmail } from "@/lib/nomes";
 import { cn } from "@/lib/utils";
 import { ATALHO, Busca } from "./Busca";
 import wsaLogo from "@/assets/wsa-logo.png";
@@ -32,6 +33,7 @@ const NAVEGACAO: ItemNav[] = [
 const PROCESSOS: ItemNav[] = [
   { label: "Cadeia de valor", icon: Network, path: "/processos/cadeia" },
   { label: "Biblioteca", icon: Library, path: "/processos/biblioteca" },
+  { label: "Indicadores", icon: TrendingUp, path: "/processos/indicadores" },
   { label: "Estrutura", icon: SlidersHorizontal, path: "/processos/estrutura", restrito: "gestao" },
 ];
 
@@ -43,9 +45,6 @@ const ADMINISTRACAO: ItemNav[] = [
 // O menu é montado de novo a cada tela: sem guardar a escolha, ele reabria ao navegar
 const CHAVE_MENU = "wsa_menu_recolhido";
 const lerMenu = () => { try { return localStorage.getItem(CHAVE_MENU) === "1"; } catch { return false; } };
-
-/** Sem nome no cadastro, "carolina.l@…" aparece como "Carolina L." */
-const nomeDoEmail = (email: string) => email.split("@")[0].split(/[._-]+/).filter(Boolean).map((p) => p[0].toUpperCase() + p.slice(1) + (p.length === 1 ? "." : "")).join(" ");
 
 export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
