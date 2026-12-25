@@ -1,5 +1,11 @@
 {
   "buildCommand": "npm run build",
+  "git": {
+    "deploymentEnabled": {
+      "*": false,
+      "main": true
+    }
+  },
   "rewrites": [
     {
       "source": "/((?!api/).*)",
