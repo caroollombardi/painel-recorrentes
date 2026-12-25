@@ -31,6 +31,15 @@ export interface Processo {
   arquivado_em: string | null; criado_em: string; atualizado_em: string;
 }
 
+/** Quem já confirmou a leitura de uma versão. */
+export interface Leitor { nome: string; eu: boolean; lido_em: string | null }
+export type StatusSugestao = "nova" | "aceita" | "recusada";
+export const STATUS_SUGESTAO: Record<StatusSugestao, string> = { nova: "Aguardando resposta", aceita: "Aceita", recusada: "Não agora" };
+export interface Sugestao {
+  id: string; processo_id: string; versao: number; /** O passo, igual em todas as versões. Vazio: o processo inteiro. */ atividade_chave: string | null; passo: string | null;
+  texto: string; autor: string; minha: boolean; criado_em: string; status: StatusSugestao; resposta: string | null; respondido_em: string | null;
+}
+
 export interface Raia { id: string; nome: string; tipo: keyof typeof TIPO_RAIA; ordem: number; tamanho: number }
 export interface Documento { tipo: keyof typeof TIPO_DOC; titulo: string; url: string }
 export const CAMPOS_TEXTO = ["codigo", "descricao", "cargo", "aprovador", "instrucoes", "modelo", "entradas", "saidas", "sla", "criterios", "regras", "excecoes", "riscos", "controles", "sistemas", "indicadores", "automacao"] as const;
