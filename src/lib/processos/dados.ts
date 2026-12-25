@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { docValido } from "./fluxo";
-import { CAMPOS_TEXTO, type Area, type Atividade, type Fluxo, type Macro, type PessoaRef, type Processo, type StatusVersao, type Versao, type VersaoResumo } from "./tipos";
+import { CAMPOS_TEXTO, type Area, type Atividade, type Fluxo, type Macro, type PessoaRef, type Processo, type StatusVersao, type Sugestao, type Versao, type VersaoResumo } from "./tipos";
 
 export const db = supabase as any; // tabelas ph_ ainda fora dos tipos gerados
 
@@ -14,6 +14,10 @@ export async function rpc<T = void>(nome: string, args: Record<string, unknown> 
   const { data, error } = await db.rpc(nome, args);
   if (error) throw error;
   return data as T;
+}
+/** Nulo enquanto o SQL desta parte não foi rodado: a tela funciona sem ela, só não mostra os botões. */
+async function seExistir<T>(q: Promise<T>): Promise<T | null> {
+  try { return await q; } catch (e) { if (faltaTabela(e)) return null; throw e; }
 }
 async function ler<T>(q: PromiseLike<{ data: T | null; error: unknown }>): Promise<T> {
   const { data, error } = await q;
@@ -29,7 +33,7 @@ export function usePermissoes() {
   return { edita, aprova, veTudo: edita || aprova };
 }
 
-export interface ProcessoLista extends Processo { area?: Area; macro?: Macro; responsavel?: PessoaRef; vigente?: VersaoResumo; aberta?: VersaoResumo; /** A versão que a lista mostra: a publicada ou, sem ela, a que está aberta. */ versao?: VersaoResumo; automatizavel: boolean; favorito: boolean }
+export interface ProcessoLista extends Processo { area?: Area; macro?: Macro; responsavel?: PessoaRef; vigente?: VersaoResumo; aberta?: VersaoResumo; /** A versão que a lista mostra: a publicada ou, sem ela, a que está aberta. */ versao?: VersaoResumo; automatizavel: boolean; favorito: boolean; /** Publicado e ainda não confirmado por quem está usando. */ faltaLer: boolean; sugestoes: Sugestao[] }
 
 export function useHub() {
   const { user } = useAuth();
@@ -37,7 +41,7 @@ export function useHub() {
   const q = useQuery({
     queryKey: ["ph", user?.id], staleTime: 60_000, retry: (n, e) => !faltaTabela(e) && n < 2,
     queryFn: async () => {
-      const [areas, macros, processos, versoes, pessoas, favoritos, auto] = await Promise.all([
+      const [areas, macros, processos, versoes, pessoas, favoritos, auto, lidas, sugestoes] = await Promise.all([
         ler<Area[]>(db.from("ph_areas").select("*").order("ordem")),
         ler<Macro[]>(db.from("ph_macroprocessos").select("*").order("ordem")),
         ler<Processo[]>(db.from("ph_processos").select("*").order("codigo").limit(5000)),
@@ -45,25 +49,28 @@ export function useHub() {
         rpc<PessoaRef[]>("ph_pessoas"),
         ler<{ processo_id: string }[]>(db.from("ph_favoritos").select("processo_id")),
         ler<{ versao_id: string }[]>(db.from("ph_atividades").select("versao_id").not("automacao", "is", null).limit(10000)),
+        seExistir(rpc<{ versao_id: string }[]>("ph_minhas_leituras")),
+        seExistir(rpc<Sugestao[]>("ph_ver_sugestoes")),
       ]);
-      return { areas, macros, processos, versoes, pessoas: [...(pessoas ?? [])].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")), favoritos: new Set(favoritos.map((f) => f.processo_id)), auto: new Set(auto.map((a) => a.versao_id)) };
+      return { areas, macros, processos, versoes, pessoas: [...(pessoas ?? [])].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")), favoritos: new Set(favoritos.map((f) => f.processo_id)), auto: new Set(auto.map((a) => a.versao_id)), lidas: lidas && new Set(lidas.map((l) => l.versao_id)), sugestoes: sugestoes ?? [] };
     },
   });
   const processos = useMemo<ProcessoLista[]>(() => {
     if (!q.data) return [];
-    const { areas, macros, versoes, pessoas, favoritos, auto } = q.data;
+    const { areas, macros, versoes, pessoas, favoritos, auto, lidas, sugestoes } = q.data;
     const por = <T extends { id: string }>(l: T[]) => new Map(l.map((x) => [x.id, x]));
     const a = por(areas), m = por(macros), g = por(pessoas);
     const vig = new Map<string, VersaoResumo>(), aberta = new Map<string, VersaoResumo>();
     for (const v of versoes) (v.status === "publicado" ? vig : aberta).set(v.processo_id, v);
     return q.data.processos.map((p) => {
-      const versao = vig.get(p.id) ?? aberta.get(p.id);
-      return { ...p, area: a.get(p.area_id), macro: m.get(p.macroprocesso_id ?? ""), responsavel: g.get(p.responsavel_id ?? ""), vigente: vig.get(p.id), aberta: aberta.get(p.id), versao, automatizavel: !!versao && auto.has(versao.id), favorito: favoritos.has(p.id) };
+      const vigente = vig.get(p.id), versao = vigente ?? aberta.get(p.id);
+      return { ...p, area: a.get(p.area_id), macro: m.get(p.macroprocesso_id ?? ""), responsavel: g.get(p.responsavel_id ?? ""), vigente, aberta: aberta.get(p.id), versao, automatizavel: !!versao && auto.has(versao.id), favorito: favoritos.has(p.id),
+        faltaLer: !!lidas && !!vigente && !p.arquivado_em && !p.demonstrativo && !lidas.has(vigente.id), sugestoes: sugestoes.filter((s) => s.processo_id === p.id) };
     });
   }, [q.data]);
   const recarregar = useCallback(() => cliente.invalidateQueries({ queryKey: ["ph"] }), [cliente]);
   return {
-    areas: q.data?.areas ?? [], macros: q.data?.macros ?? [], pessoas: q.data?.pessoas ?? [], processos, carregando: q.isLoading,
+    areas: q.data?.areas ?? [], macros: q.data?.macros ?? [], pessoas: q.data?.pessoas ?? [], processos, carregando: q.isLoading, /** "Li e entendi" e "Sugerir melhoria" já existem no banco. */ temRetorno: !!q.data?.lidas,
     semTabelas: faltaTabela(q.error), erro: q.error ? mensagem(q.error) : null, recarregar,
   };
 }

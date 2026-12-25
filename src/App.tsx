@@ -26,6 +26,7 @@ const HubInicio = lazy(() => import("./pages/processos/HubInicio"));
 const Cadeia = lazy(() => import("./pages/processos/Cadeia"));
 const Biblioteca = lazy(() => import("./pages/processos/Biblioteca"));
 const Estrutura = lazy(() => import("./pages/processos/Estrutura"));
+const Eficiencia = lazy(() => import("./pages/processos/Eficiencia"));
 const ProcessoPagina = lazy(() => import("./pages/processos/ProcessoPagina"));
 const EditorFluxo = lazy(() => import("./pages/processos/EditorFluxo"));
 
@@ -131,6 +132,7 @@ function AppRoutes() {
       <Route path="/processos/cadeia" element={<ProtectedRoute permitirIndicadores><Cadeia /></ProtectedRoute>} />
       <Route path="/processos/biblioteca" element={<ProtectedRoute permitirIndicadores><Biblioteca /></ProtectedRoute>} />
       <Route path="/processos/estrutura" element={<ProtectedRoute permitirIndicadores><Estrutura /></ProtectedRoute>} />
+      <Route path="/processos/indicadores" element={<ProtectedRoute permitirIndicadores><Eficiencia /></ProtectedRoute>} />
       <Route path="/processos/:id" element={<ProtectedRoute permitirIndicadores><ProcessoPagina /></ProtectedRoute>} />
       <Route path="/processos/:id/editar" element={<ProtectedRoute permitirIndicadores><EditorFluxo /></ProtectedRoute>} />
       {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}

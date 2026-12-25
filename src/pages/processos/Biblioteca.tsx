@@ -13,6 +13,7 @@ const POR_VEZ = 60;
 const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const FALTA: Record<string, [string, (p: ProcessoLista) => boolean]> = {
   revisao: ["Revisão vencida", revisaoVencida], responsavel: ["Sem responsável", (p) => !p.responsavel_id],
+  leitura: ["Falta você ler", (p) => p.faltaLer], sugestao: ["Sugestão para responder", (p) => p.sugestoes.some((s) => s.status === "nova")],
   critico: ["Críticos sem publicação", (p) => p.criticidade === "critica" && !p.vigente], automacao: ["Automação possível", (p) => p.automatizavel],
 };
 const PESO = { baixa: 0, media: 1, alta: 2, critica: 3 };

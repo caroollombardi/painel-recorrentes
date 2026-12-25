@@ -1,0 +1,4 @@
+/** Sem nome no cadastro, "carolina.l@…" aparece como "Carolina L." */
+export const nomeDoEmail = (email: string) => email.split("@")[0].split(/[._-]+/).filter(Boolean).map((p) => p[0].toUpperCase() + p.slice(1) + (p.length === 1 ? "." : "")).join(" ");
+/** Nome como está no cadastro; se for só o começo do e-mail, fica legível. */
+export const nomeLegivel = (nome: string) => (/\s/.test(nome.trim()) ? nome.trim() : nomeDoEmail(nome.trim()));

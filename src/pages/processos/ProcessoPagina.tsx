@@ -5,6 +5,7 @@ import { Abas, Acao, Aviso, Escolha, Externo, Pagina, Titulo, TITULO } from "@/c
 import { dataBR, Migalhas, NovoProcesso, opcoesMacro, revisaoVencida, Selecao, TelaHub, textoStatus } from "@/components/processos/comum";
 import { Diagrama, baixarImagem, type AcoesDiagrama } from "@/components/processos/Diagrama";
 import { LerAtividade } from "@/components/processos/PainelAtividade";
+import { FimDaLeitura, SugerirMelhoria, Sugestoes } from "@/components/processos/Retorno";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -16,7 +17,7 @@ import { alternarFavorito, db, lerVersao, mensagem, mudarStatus, rpc, useHub, us
 import { AUTOMACAO, CRITICIDADE, FORMA, NIVEL, STATUS, TIPO_DOC, type Documento, type Fluxo, type StatusVersao, type Versao } from "@/lib/processos/tipos";
 import { Arvore } from "./Cadeia";
 
-type Aba = "passos" | "fluxo" | "sobre";
+type Aba = "passos" | "fluxo" | "sobre" | "sugestoes";
 const TEXTOS: [keyof Versao, string][] = [["objetivo", "Objetivo"], ["descricao", "Descrição"], ["gatilho", "Quando começa"], ["entradas", "Entradas"], ["saidas", "Saídas"], ["clientes", "Clientes internos e externos"], ["frequencia", "Frequência"], ["sla", "Prazo (SLA)"]];
 
 export default function ProcessoPagina() {
@@ -24,7 +25,7 @@ export default function ProcessoPagina() {
   const hub = useHub();
   const navegar = useNavigate();
   const { toast } = useToast();
-  const { edita, aprova } = usePermissoes();
+  const { edita, aprova, veTudo } = usePermissoes();
   const [params, setParams] = useSearchParams();
   const p = hub.processos.find((x) => x.id === id);
   const aba = (params.get("aba") || "passos") as Aba;
@@ -42,6 +43,7 @@ export default function ProcessoPagina() {
 
   const [janela, setJanela] = useState<"" | "dados" | "publicar" | "devolver" | "sub">("");
   const [texto, setTexto] = useState("");
+  const [sugerindo, setSugerindo] = useState<string | null>(null); // o passo; vazio = o processo inteiro
   const [ocupado, setOcupado] = useState(false);
   const fazer = async (acao: () => Promise<unknown>, ok?: string) => {
     setOcupado(true);
@@ -52,6 +54,8 @@ export default function ProcessoPagina() {
 
   if (!hub.carregando && !hub.erro && !p) return <TelaHub hub={hub}><Pagina titulo="Processo não encontrado"><p className="text-sm text-muted-foreground">Ele pode ter sido arquivado ou ainda não foi publicado. <Link to="/processos/biblioteca" className="text-foreground underline underline-offset-4">Ver a biblioteca</Link></p></Pagina></TelaHub>;
   const pai = hub.processos.find((x) => x.id === p?.pai_id);
+  const sugerir = hub.temRetorno && !p?.arquivado_em ? (passo = "") => setSugerindo(passo) : undefined;
+  const novas = p?.sugestoes.filter((s) => s.status === "nova").length;
   const editarFluxo = async () => { if (!p) return; if (p.aberta || (await fazer(() => rpc("ph_nova_versao", { p_processo: p.id })))) navegar(`/processos/${p.id}/editar`); };
   const editarDados = async () => { if (!p) return; if (p.aberta || (await fazer(() => rpc("ph_nova_versao", { p_processo: p.id })))) { setQual("aberta"); setJanela("dados"); } };
   const enviar = async () => {
@@ -87,12 +91,15 @@ export default function ProcessoPagina() {
               status={(s) => fazer(() => mudarStatus(p.aberta!.id, s))} enviar={() => fazer(enviar, "Enviado para aprovação")} publicar={() => setJanela("publicar")} devolver={() => setJanela("devolver")} />
           )}
 
-          <Abas<Aba> rotulo="Partes do processo" valor={aba} onChange={(a) => irAba(a)} opcoes={[["passos", "Passo a passo"], ["fluxo", "Fluxo"], ["sobre", "Sobre"]]} />
+          <Abas<Aba> rotulo="Partes do processo" valor={aba} onChange={(a) => irAba(a)} opcoes={[["passos", "Passo a passo"], ["fluxo", "Fluxo"], ["sobre", "Sobre"], ...(p.sugestoes.length || aba === "sugestoes" ? [["sugestoes", "Sugestões", (veTudo && novas) || undefined] as const] : [])]} />
           {erro ? <Aviso>{erro}</Aviso> : !lida ? <p className="text-sm text-muted-foreground">Carregando…</p>
-            : aba === "fluxo" ? <VerFluxo fluxo={lida.fluxo} p={p} hub={hub} escolhida={params.get("atividade")} escolher={(a) => irAba("fluxo", a)} edita={edita && !p.arquivado_em} editar={editarFluxo} />
+            : aba === "fluxo" ? <VerFluxo fluxo={lida.fluxo} p={p} hub={hub} escolhida={params.get("atividade")} escolher={(a) => irAba("fluxo", a)} edita={edita && !p.arquivado_em} editar={editarFluxo} sugerir={sugerir} />
+            : aba === "sugestoes" ? <Sugestoes p={p} fluxo={lida.fluxo} hub={hub} verPasso={(a) => irAba("passos", a)} />
             : aba === "sobre" ? <Sobre p={p} v={lida.versao} hub={hub} edita={edita} incluirSub={() => setJanela("sub")} duplicar={() => fazer(async () => { const n = await rpc<string>("ph_duplicar", { p_processo: p.id }); navegar(`/processos/${n}`); }, "Processo duplicado")}
                 arquivar={() => fazer(async () => { const { error } = await db.from("ph_processos").update({ arquivado_em: p.arquivado_em ? null : new Date().toISOString() }).eq("id", p.id); if (error) throw error; }, p.arquivado_em ? "Processo restaurado" : "Processo arquivado")} />
-            : <Passos fluxo={lida.fluxo} hub={hub} inicial={params.get("atividade")} ver={(a) => irAba("fluxo", a)} edita={edita && !p.arquivado_em} editar={editarFluxo} />}
+            : <Passos fluxo={lida.fluxo} hub={hub} inicial={params.get("atividade")} ver={(a) => irAba("fluxo", a)} edita={edita && !p.arquivado_em} editar={editarFluxo} sugerir={sugerir} />}
+          {lida && sugerir && lida.fluxo.atividades.length > 0 && (aba === "passos" || aba === "fluxo") && <FimDaLeitura p={p} versao={lida.versao} hub={hub} sugerir={() => sugerir()} />}
+          {lida && sugerindo !== null && <SugerirMelhoria versao={lida.versao} fluxo={lida.fluxo} passo={sugerindo} aoFechar={() => setSugerindo(null)} aoEnviar={hub.recarregar} />}
 
           {janela === "dados" && lida && lida.versao.id === p.aberta?.id && <EditarDados p={p} v={lida.versao} hub={hub} aoFechar={() => setJanela("")} aoSalvar={async () => { await hub.recarregar(); await ler(); setJanela(""); }} />}
           {janela === "sub" && <NovoProcesso hub={hub} aberto inicial={{ pai: p }} aoFechar={() => setJanela("")} aoCriar={(n) => navegar(`/processos/${n}`)} />}
@@ -134,13 +141,14 @@ function Versoes({ p, edita, aprova, qual, mudarQual, devolucao, ocupado, status
   );
 }
 
+const LINK = "text-[13px] text-muted-foreground hover:text-foreground underline underline-offset-4";
 const refs = (hub: Hub) => hub.processos.map(({ id, codigo, nome }) => ({ id, codigo, nome }));
 function SemFluxo({ edita, editar }: { edita: boolean; editar: () => void }) {
   return <div className="py-6 text-sm text-muted-foreground">O fluxo ainda não foi desenhado. {edita && <button onClick={editar} className="text-foreground underline underline-offset-4 decoration-primary">Desenhar agora</button>}</div>;
 }
 
 /** Leitura em lista: o mesmo conteúdo do fluxo, para quem só quer saber o que fazer. */
-function Passos({ fluxo, hub, inicial, ver, edita, editar }: { fluxo: Fluxo; hub: Hub; inicial: string | null; ver: (id: string) => void; edita: boolean; editar: () => void }) {
+function Passos({ fluxo, hub, inicial, ver, edita, editar, sugerir }: { fluxo: Fluxo; hub: Hub; inicial: string | null; ver: (id: string) => void; edita: boolean; editar: () => void; sugerir?: (id: string) => void }) {
   const [aberto, setAberto] = useState<string | null>(null);
   const lista = useRef<HTMLOListElement>(null);
   // Quem chega pela busca já encontra o passo aberto
@@ -169,14 +177,14 @@ function Passos({ fluxo, hub, inicial, ver, edita, editar }: { fluxo: Fluxo; hub
             <span className="text-sm text-foreground group-hover:underline underline-offset-4 decoration-border">{nomeDe(a)}{a.tipo !== "atividade" && <span className="text-xs text-muted-foreground"> ({FORMA[a.tipo].toLowerCase()})</span>}</span>
             <span className="col-start-2 sm:col-start-3 text-[13px] text-muted-foreground sm:text-right">{raia}</span>
           </button>
-          {sim && <div className="pl-11 pb-5 max-w-[75ch] space-y-3"><LerAtividade a={a} fluxo={fluxo} processos={refs(hub)} /><button onClick={() => ver(a.id)} className="text-[13px] text-muted-foreground hover:text-foreground underline underline-offset-4">Ver no fluxo</button></div>}
+          {sim && <div className="pl-11 pb-5 max-w-[75ch] space-y-3"><LerAtividade a={a} fluxo={fluxo} processos={refs(hub)} /><div className="flex gap-5"><button onClick={() => ver(a.id)} className={LINK}>Ver no fluxo</button>{sugerir && <button onClick={() => sugerir(a.id)} className={LINK}>Sugerir melhoria</button>}</div></div>}
         </li>
       );
     })}</ol>
   );
 }
 
-function VerFluxo({ fluxo, p, hub, escolhida, escolher, edita, editar }: { fluxo: Fluxo; p: ProcessoLista; hub: Hub; escolhida: string | null; escolher: (id?: string) => void; edita: boolean; editar: () => void }) {
+function VerFluxo({ fluxo, p, hub, escolhida, escolher, edita, editar, sugerir }: { fluxo: Fluxo; p: ProcessoLista; hub: Hub; escolhida: string | null; escolher: (id?: string) => void; edita: boolean; editar: () => void; sugerir?: (id: string) => void }) {
   const acoes = useMemo<{ current: AcoesDiagrama | null }>(() => ({ current: null }), []);
   const a = fluxo.atividades.find((x) => x.id === escolhida);
   const sel = useMemo(() => new Set(a ? [a.id] : []), [a]);
@@ -189,7 +197,7 @@ function VerFluxo({ fluxo, p, hub, escolhida, escolher, edita, editar }: { fluxo
         {a && (
           <aside className="absolute inset-x-0 bottom-0 max-h-[60%] md:static md:max-h-none md:w-[340px] shrink-0 border-t md:border-t-0 md:border-l border-border overflow-y-auto bg-background z-20">
             <div className="sticky top-0 bg-background flex items-start justify-between gap-3 px-4 py-3 border-b border-border"><h2 className="text-sm font-display font-semibold text-foreground">{nomeDe(a)}</h2><button onClick={() => escolher()} aria-label="Fechar painel" className="text-muted-foreground hover:text-foreground"><X className="w-4 h-4" /></button></div>
-            <div className="p-4"><LerAtividade a={a} fluxo={fluxo} processos={refs(hub)} /></div>
+            <div className="p-4 space-y-3"><LerAtividade a={a} fluxo={fluxo} processos={refs(hub)} />{sugerir && ehPassoDeTrabalho(a) && <button onClick={() => sugerir(a.id)} className={LINK}>Sugerir melhoria</button>}</div>
           </aside>
         )}
       </div>
