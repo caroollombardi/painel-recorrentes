@@ -5,6 +5,7 @@ import { Acao, FOCO, Numero, Pagina, Titulo } from "@/components/minimal";
 import { NovoProcesso, revisaoVencida, TelaHub, textoStatus } from "@/components/processos/comum";
 import { linkDoAchado, useBusca } from "@/lib/processos/busca";
 import { useHub, usePermissoes, type ProcessoLista } from "@/lib/processos/dados";
+import { STATUS_SUGESTAO } from "@/lib/processos/tipos";
 import { cn } from "@/lib/utils";
 
 const GRUPO = { processo: "Processos", atividade: "Atividades", documento: "Documentos" };
@@ -23,12 +24,14 @@ export default function HubInicio() {
     ["aguardando aprovação", conta((p) => p.aberta?.status === "aprovacao"), "status=aprovacao", true],
     ["com revisão vencida", conta(revisaoVencida), "falta=revisao", true],
     ["críticos sem nada publicado", conta((p) => p.criticidade === "critica" && !p.vigente), "falta=critico", true],
+    ["com sugestão para responder", conta((p) => p.sugestoes.some((s) => s.status === "nova")), "falta=sugestao"],
     ["sem responsável", conta((p) => !p.responsavel_id), "falta=responsavel"],
     ["em mapeamento", conta((p) => p.aberta?.status === "mapeamento"), "status=mapeamento"],
     ["em revisão", conta((p) => p.aberta?.status === "revisao"), "status=revisao"],
     ["com oportunidade de automação", conta((p) => p.automatizavel), "falta=automacao"],
   ] as [string, number, string, boolean?][]).filter(([, n]) => n > 0);
-  const favoritos = ativos.filter((p) => p.favorito);
+  const favoritos = ativos.filter((p) => p.favorito), paraLer = ativos.filter((p) => p.faltaLer);
+  const minhas = ativos.flatMap((p) => p.sugestoes.filter((s) => s.minha).map((s) => ({ ...s, p }))).sort((a, b) => b.criado_em.localeCompare(a.criado_em)).slice(0, 5);
   const recentes = [...ativos].sort((a, b) => (b.aberta ?? b.versao)?.atualizado_em.localeCompare((a.aberta ?? a.versao)?.atualizado_em ?? "") ?? 0).slice(0, 6);
   const linha = (p: ProcessoLista) => (
     <li key={p.id} className="border-b border-border/60"><Link to={`/processos/${p.id}`} className={cn("group flex items-baseline gap-3 py-2 text-[13px]", FOCO)}>
@@ -79,9 +82,11 @@ export default function HubInicio() {
               </section>
             )}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-16 gap-y-10 items-start">
+              {paraLer.length > 0 && <section><Titulo>Falta você ler</Titulo><ul className="mt-2">{paraLer.slice(0, 5).map(linha)}</ul>
+                {paraLer.length > 5 && <Link to="/processos/biblioteca?falta=leitura" className={cn("inline-block mt-2 text-[13px] text-muted-foreground hover:text-foreground underline underline-offset-4", FOCO)}>Ver os {paraLer.length}</Link>}</section>}
               {veTudo && pendencias.length > 0 && (
                 <section><Titulo>Pede atenção</Titulo><div className="mt-2">{pendencias.map(([t, n, para, urgente]) => (
-                  <Link key={t} to={`/processos/biblioteca?${para}`} className={cn("group flex items-center gap-4 py-2.5 border-b border-border/60", FOCO)}>
+                  <Link key={t} to={`/processos/biblioteca?${para}`} className={cn("group flex items-center gap-4 py-2.5 border-b border-border/60", FOCO, "rounded-none")}>
                     <span className={cn("w-9 text-right text-base font-semibold tabular-nums", urgente ? "text-destructive dark:text-red-400" : "text-foreground")}>{n}</span>
                     <span className="flex-1 text-sm text-foreground group-hover:underline underline-offset-4 decoration-border">{t}</span><ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
                   </Link>
@@ -89,6 +94,12 @@ export default function HubInicio() {
               )}
               {favoritos.length > 0 && <section><Titulo>Favoritos</Titulo><ul className="mt-2">{favoritos.map(linha)}</ul></section>}
               {recentes.length > 0 && <section><Titulo>Últimas atualizações</Titulo><ul className="mt-2">{recentes.map(linha)}</ul></section>}
+              {minhas.length > 0 && <section><Titulo>Suas sugestões</Titulo><ul className="mt-2">{minhas.map((s) => (
+                <li key={s.id} className="border-b border-border/60"><Link to={`/processos/${s.p.id}?aba=sugestoes`} className={cn("group flex items-baseline gap-3 py-2 text-[13px]", FOCO)}>
+                  <span className="w-[62px] shrink-0 text-xs text-muted-foreground tabular-nums">{s.p.codigo}</span>
+                  <span className="flex-1 min-w-0 truncate text-foreground group-hover:underline underline-offset-4 decoration-border">{s.texto}</span>
+                  <span className={cn("text-xs", s.status === "nova" ? "text-muted-foreground" : "text-foreground")}>{STATUS_SUGESTAO[s.status]}</span>
+                </Link></li>))}</ul></section>}
               <section><Titulo>Áreas</Titulo><ul className="mt-2">{hub.areas.filter((a) => a.ativa).map((a) => {
                 const n = ativos.filter((p) => p.area_id === a.id).length;
                 return <li key={a.id} className="border-b border-border/60"><Link to={`/processos/biblioteca?area=${a.id}`} className={cn("group flex justify-between py-2 text-[13px]", FOCO)}><span className="text-foreground group-hover:underline underline-offset-4 decoration-border">{a.nome}</span><span className="tabular-nums text-muted-foreground">{n || ""}</span></Link></li>;
