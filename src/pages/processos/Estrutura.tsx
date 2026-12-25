@@ -23,7 +23,7 @@ export default function Estrutura() {
   };
   return (
     <TelaHub hub={hub}>
-      <Pagina titulo="Áreas e macroprocessos" apoio={<Migalhas itens={[["Processos", "/processos"], ["Áreas e macroprocessos"]]} />}>
+      <Pagina titulo="Áreas e macroprocessos" caminho={<Migalhas itens={[["Processos", "/processos"], ["Áreas e macroprocessos"]]} />} apoio="A base da cadeia de valor e dos códigos dos processos">
         {!edita ? <Aviso>Seu perfil não altera a estrutura.</Aviso> : (
           <>
             <Abas<"areas" | "macros"> rotulo="Estrutura" valor={aba} onChange={setAba} opcoes={[["areas", "Áreas"], ["macros", "Macroprocessos"]]} />

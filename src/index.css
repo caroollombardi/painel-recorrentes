@@ -2,7 +2,10 @@
 @tailwind components;
 @tailwind utilities;
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700;800&display=swap');
+/* Fontes do manual da marca, servidas pelo próprio painel. Antes vinham de um @import depois do
+   Tailwind, que o navegador descarta: a tela aparecia com a fonte padrão do Windows. */
+@font-face { font-family: "Roboto"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("./assets/fonts/roboto.woff2") format("woff2"); }
+@font-face { font-family: "Playfair Display"; font-style: italic; font-weight: 400 900; font-display: swap; src: url("./assets/fonts/playfair-display-italico.woff2") format("woff2"); }
 
 @layer base {
   :root {
@@ -42,6 +45,7 @@
     /* Antes: 88% de luminosidade sobre fundo 96% — 8 pontos, invisível.
        Agora a borda desenha o card em vez de sugerir. */
     --border: 28 14% 86%;
+    --elo: 28 10% 80%; /* elo da cadeia de valor que ainda não tem processo */
     --input: 28 14% 86%;
     --ring: 20 95% 60%;
 
@@ -98,6 +102,7 @@
     --risk-foreground: 16 90% 75%;
 
     --border: 220 20% 20%;
+    --elo: 24 8% 32%;
     --input: 220 20% 20%;
     --ring: 20 95% 60%;
 
@@ -122,11 +127,11 @@
 
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    font-family: 'Inter', system-ui, sans-serif;
+    font-family: 'Roboto', system-ui, sans-serif;
   }
 
   h1, h2, h3, h4, h5, h6 {
-    font-family: 'Space Grotesk', system-ui, sans-serif;
+    font-family: 'Roboto', system-ui, sans-serif;
   }
 }
 

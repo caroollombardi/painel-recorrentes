@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { UserPlus, X } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { Acao, Escolha, FOCO, Titulo } from "@/components/minimal";
+import { Acao, Escolha, FOCO, Titulo, TITULO } from "@/components/minimal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -101,7 +101,7 @@ export function Users() {
       <div className="max-w-[1120px] mx-auto pt-4 pb-10 space-y-10">
         <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div>
-            <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">Usuários</h1>
+            <h1 className={TITULO}>Usuários</h1>
             <p role="status" className={cn("text-[13px] mt-1.5", mensagem?.erro ? "text-destructive dark:text-red-400" : "text-muted-foreground")}>
               {mensagem?.texto ?? (usuarios ? `${ativos} com acesso ao painel` : "Carregando…")}
             </p>

@@ -63,7 +63,7 @@ export default function Biblioteca() {
 
   return (
     <TelaHub hub={hub}>
-      <Pagina titulo="Biblioteca" apoio={<Migalhas itens={[["Processos", "/processos"], ["Biblioteca"]]} />}
+      <Pagina titulo="Biblioteca" caminho={<Migalhas itens={[["Processos", "/processos"], ["Biblioteca"]]} />} apoio="Todos os processos do escritório em uma lista só"
         acoes={<>{lista.length > 0 && <Acao icone={Download} onClick={exportar}>Excel</Acao>}{edita && <Acao icone={Plus} onClick={() => setNovo(true)}>Novo processo</Acao>}</>}>
         <div className="space-y-4">
           <Abas<Ver> rotulo="Visualização" valor={ver} onChange={(x) => por("ver", x === "tabela" ? "" : x)} opcoes={[["tabela", "Tabela"], ["cards", "Cards"], ["arvore", "Árvore"], ...(veTudo ? [["quadro", "Quadro por status"] as const] : [])]} />

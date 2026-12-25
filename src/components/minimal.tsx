@@ -12,6 +12,9 @@ import { cn } from "@/lib/utils";
 
 export const FOCO = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-4 focus-visible:ring-offset-background rounded-sm";
 
+/** Título das telas: a letra de destaque do manual da marca. */
+export const TITULO = "font-marca italic font-normal text-[34px] leading-[1.15] tracking-[-0.01em] text-foreground";
+
 export function Titulo({ children }: { children: React.ReactNode }) {
   return <h2 className="text-sm font-display font-semibold text-foreground">{children}</h2>;
 }
@@ -91,14 +94,15 @@ export function Escolha({ rotulo, valor, vazio = rotulo, padrao, semVazio, opcoe
 }
 
 /** Cabeçalho e largura iguais em todas as telas. */
-export function Pagina({ titulo, apoio, acoes, children }: {
-  titulo: string; apoio?: React.ReactNode; acoes?: React.ReactNode; children: React.ReactNode;
+export function Pagina({ titulo, caminho, apoio, acoes, children }: {
+  titulo: string; caminho?: React.ReactNode; apoio?: React.ReactNode; acoes?: React.ReactNode; children: React.ReactNode;
 }) {
   return (
     <div className="max-w-[1120px] mx-auto pt-4 pb-10 space-y-10">
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div>
-          <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">{titulo}</h1>
+          {caminho && <div className="mb-3">{caminho}</div>}
+          <h1 className={TITULO}>{titulo}</h1>
           {apoio && <p role="status" className="text-[13px] text-muted-foreground mt-1.5">{apoio}</p>}
         </div>
         {acoes && <div className="flex flex-wrap items-center gap-x-5 gap-y-1">{acoes}</div>}

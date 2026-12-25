@@ -129,3 +129,16 @@ export function validar(f: Fluxo): Problema[] {
   return p.sort((a, b) => Number(b.nivel === "erro") - Number(a.nivel === "erro"));
 }
 export const docValido = (d: { titulo: string; url: string }) => !!d.titulo.trim() && /^https:\/\/\S+$/i.test(d.url.trim());
+
+/** Um modelo pode ter partes (assunto, texto, resposta), separadas por uma linha "---". A primeira linha da parte, se terminar com dois-pontos, é o título dela. */
+export function partesDoModelo(modelo: string | null | undefined): { titulo: string; texto: string }[] {
+  return (modelo ?? "").split(/^\s*---\s*$/m).map((parte) => {
+    const [primeira, ...resto] = parte.trim().split("\n");
+    return /^[^:]{1,40}:$/.test(primeira.trim()) && resto.length ? { titulo: primeira.trim().slice(0, -1), texto: resto.join("\n").trim() } : { titulo: "Texto", texto: parte.trim() };
+  }).filter((x) => x.texto);
+}
+/** O Outlook cola com a letra do padrão de e-mails do escritório: Verdana 10. */
+export function modeloEmHtml(texto: string): string {
+  const seguro = texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+  return `<div style="font-family:Verdana,Geneva,sans-serif;font-size:10pt;color:#000">${seguro}</div>`;
+}

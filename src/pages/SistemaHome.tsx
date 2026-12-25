@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { ChevronRight, MessageCircle, RefreshCw, Send, X } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { AppShell } from "@/components/layout/AppShell";
-import { Acao, Escolha, FOCO, Numero, Titulo } from "@/components/minimal";
+import { Acao, Escolha, FOCO, Numero, Titulo, TITULO } from "@/components/minimal";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { useCarteiraData } from "@/hooks/use-carteira-data";
@@ -260,7 +260,7 @@ export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeP
       <div className="max-w-[1120px] mx-auto pt-4 pb-10 space-y-12">
         <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div>
-            <h1 className="text-2xl font-display font-semibold tracking-tight text-foreground">
+            <h1 className={TITULO}>
               {greetingWord}{greetingName ? `, ${greetingName}` : ""}
             </h1>
             <p role="status" className={cn("text-[13px] mt-1.5", atualizacao.resultado?.erro ? "text-destructive dark:text-red-400" : "text-muted-foreground")}>
