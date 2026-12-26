@@ -1,9 +1,12 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { randomBytes } from "node:crypto";
 
 // Gestão de usuários do painel. Só administradores ativos podem chamar.
 // GET  → último acesso e bloqueio de login de cada usuário
-// POST { acao: "criar", nome, email, senha, perfil }  → cria já confirmado e com o perfil escolhido
-// POST { acao: "ativar" | "desativar", id }           → além de marcar, libera ou bloqueia o login
+// POST { acao: "criar", nome, email, perfil }  → cria já confirmado, com o perfil escolhido, e devolve a chave do link de senha
+// POST { acao: "link", id }                    → chave de uso único para a pessoa criar outra senha
+// POST { acao: "ativar" | "desativar", id }    → além de marcar, libera ou bloqueia o login
+// Ninguém define nem repassa a senha de outra pessoa: quem administra manda o link, e a pessoa escolhe a dela.
 
 export const config = { maxDuration: 30 };
 
@@ -11,15 +14,13 @@ export const PERFIS = ["admin", "gestao", "socio", "operacional", "viewer", "ind
 const BLOQUEIO = "876000h"; // 100 anos: o Supabase não tem bloqueio sem prazo
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function validarNovo(b: any): { nome: string; email: string; senha: string; perfil: string } | string {
+export function validarNovo(b: any): { nome: string; email: string; perfil: string } | string {
   const nome = String(b?.nome ?? "").trim();
   const email = String(b?.email ?? "").trim().toLowerCase();
-  const senha = String(b?.senha ?? "");
   if (nome.length < 2) return "Preencha o nome.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "E-mail inválido.";
-  if (senha.length < 8) return "A senha precisa ter pelo menos 8 caracteres.";
   if (!PERFIS.includes(b?.perfil)) return "Escolha o acesso.";
-  return { nome, email, senha, perfil: b.perfil };
+  return { nome, email, perfil: b.perfil };
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -37,6 +38,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     try { j = t ? JSON.parse(t) : null; } catch { /* resposta sem JSON */ }
     if (!r.ok) throw Object.assign(new Error(j?.msg || j?.message || j?.error_description || `Supabase ${r.status}`), { codigo: j?.error_code ?? j?.code });
     return j;
+  };
+  const chaveDeSenha = async (email: string) => {
+    const j = await chamar("/auth/v1/admin/generate_link", { method: "POST", body: JSON.stringify({ type: "recovery", email }) });
+    if (!j?.hashed_token) throw new Error("O Supabase não devolveu a chave do link.");
+    return { chave: j.hashed_token as string, email };
   };
 
   try {
@@ -72,11 +78,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       try {
         criado = await chamar("/auth/v1/admin/users", {
           method: "POST",
-          body: JSON.stringify({ email: novo.email, password: novo.senha, email_confirm: true, user_metadata: { name: novo.nome } }),
+          // Senha que ninguém conhece: só vale até a pessoa criar a dela pelo link
+          body: JSON.stringify({ email: novo.email, password: `${randomBytes(24).toString("base64url")}aA1`, email_confirm: true, user_metadata: { name: novo.nome } }),
         });
       } catch (err: any) {
         if (err.codigo === "email_exists" || /already/i.test(err.message)) return res.status(409).json({ ok: false, erro: "Este e-mail já está cadastrado." });
-        if (err.codigo === "weak_password") return res.status(400).json({ ok: false, erro: "Senha fraca. Use uma mais longa, com letras e números." });
         throw err;
       }
       try {
@@ -85,7 +91,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         console.error("[usuarios] perfil", err);
         return res.status(200).json({ ok: true, aviso: "Usuário criado, mas sem o acesso definido. Escolha o acesso na lista." });
       }
-      return res.status(200).json({ ok: true });
+      try {
+        return res.status(200).json({ ok: true, ...(await chaveDeSenha(novo.email)) });
+      } catch (err) {
+        console.error("[usuarios] link", err);
+        return res.status(200).json({ ok: true, aviso: "Usuário criado. Falta a senha: clique em Gerar link, na lista." });
+      }
+    }
+
+    if (acao === "link") {
+      if (!UUID.test(id ?? "")) return res.status(400).json({ ok: false, erro: "Usuário inválido" });
+      const pessoa = await chamar(`/auth/v1/admin/users/${id}`);
+      return res.status(200).json({ ok: true, ...(await chaveDeSenha(pessoa.email)) });
     }
 
     if (acao === "ativar" || acao === "desativar") {
