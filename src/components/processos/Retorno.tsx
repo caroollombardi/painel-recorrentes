@@ -9,12 +9,13 @@ import { useToast } from "@/hooks/use-toast";
 import { nomeLegivel } from "@/lib/nomes";
 import { mensagem, rpc, usePermissoes, type Hub, type ProcessoLista } from "@/lib/processos/dados";
 import { ehPassoDeTrabalho, emOrdem, nomeDe } from "@/lib/processos/fluxo";
-import { diaLocal, emLista, separarLeitores } from "@/lib/processos/retorno";
+import { diaLocal } from "@/lib/datas";
+import { emLista, separarLeitores } from "@/lib/processos/retorno";
 import { STATUS_SUGESTAO, type Fluxo, type Leitor, type Sugestao, type Versao } from "@/lib/processos/tipos";
 import { cn } from "@/lib/utils";
 
 /** Fim da página: onde a pessoa termina de ler é onde ela confirma ou sugere. */
-export function FimDaLeitura({ p, versao, hub, sugerir }: { p: ProcessoLista; versao: Versao; hub: Hub; sugerir: () => void }) {
+export function FimDaLeitura({ versao, hub, sugerir, faltaVer, abrirTodos }: { versao: Versao; hub: Hub; sugerir: () => void; /** Passos que a pessoa ainda não abriu. */ faltaVer: number; abrirTodos: () => void }) {
   const { veTudo } = usePermissoes();
   const { toast } = useToast();
   const publicada = versao.status === "publicado";
@@ -35,10 +36,11 @@ export function FimDaLeitura({ p, versao, hub, sugerir }: { p: ProcessoLista; ve
         {!publicada ? <p className="text-[13px] text-muted-foreground">No dia a dia é diferente? Conte para nós.</p>
           : !gente ? <span />
           : meu ? <p role="status" className="inline-flex items-center gap-2 text-[13px] text-foreground"><Check aria-hidden className="w-4 h-4 text-primary" />Você leu e entendeu em {diaLocal(meu)}.</p>
+          : faltaVer > 0 ? <p className="text-[13px] text-muted-foreground">Para confirmar a leitura, abra {faltaVer === 1 ? "o passo que falta" : `os ${faltaVer} passos que faltam`}. <button type="button" onClick={abrirTodos} className={cn("text-foreground underline underline-offset-4 decoration-primary", FOCO)}>Abrir todos</button></p>
           : <p className="text-[13px] text-muted-foreground max-w-[60ch]">{versao.numero > 1 && versao.resumo ? <><span className="text-foreground">Mudou na versão {versao.numero}:</span> {versao.resumo}</> : "Leu até o fim? Confirme aqui."}</p>}
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <Acao icone={MessageSquarePlus} onClick={sugerir}>Sugerir melhoria</Acao>
-          {publicada && gente && !meu && <Button size="sm" disabled={ocupado} onClick={confirmar}>{ocupado ? "Confirmando…" : "Li e entendi"}</Button>}
+          {publicada && gente && !meu && <Button size="sm" disabled={ocupado || faltaVer > 0} onClick={confirmar}>{ocupado ? "Confirmando…" : "Li e entendi"}</Button>}
         </div>
       </div>
       {publicada && veTudo && gente && gente.length > 0 && (
