@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { AppShell } from "@/components/layout/AppShell";
-import { Aviso, CEL, Como, dataHora, Escolha, LINHA, Pagina, Tabela, Titulo } from "@/components/minimal";
-import { Migalhas } from "@/components/processos/comum";
+import { Aviso, CEL, Como, Escolha, LINHA, Tabela, Titulo } from "@/components/minimal";
 import { supabase } from "@/integrations/supabase/client";
 import { BASE_MESES, caminho, JANELA_LEITURA_DIAS, mapa, medir, META, metaHorasPorEntrega, RAPIDA_ATE_DIAS, type DemandaEf, type Medida, type TarefaEf } from "@/lib/eficiencia";
 import { cn } from "@/lib/utils";
 
-// Indicadores de eficiência do processo de Contratos. Os dados são os mesmos dos Indicadores por área:
+// Indicadores de eficiência do processo de Contratos. Os dados são os mesmos da aba Contratos:
 // /api/sync-contratos grava as tarefas do Asana todo dia e esta tela só faz a conta.
 
 const PROCESSO = "1b6a1912-21ca-5305-bbe9-0657dbe95687"; // CTR-001
@@ -19,6 +17,7 @@ const dec = (v: number | null, casas = 1) => (v == null ? "—" : v.toLocaleStri
 const horas = (v: number | null) => (v == null ? "—" : `${dec(v)} h`);
 const minutos = (v: number | null) => (v == null ? "—" : `${Math.round(v)} min`);
 const pct = (v: number | null) => (v == null ? "—" : `${Math.round(v)}%`);
+const PRIMEIRO_MES = rotuloMes(soma(BASE_MESES[BASE_MESES.length - 1], 1)); // o primeiro mês comparado com a base
 const BASE_TEXTO = `${rotuloMes(BASE_MESES[0]).slice(0, 3)} a ${rotuloMes(BASE_MESES[BASE_MESES.length - 1])}`;
 
 async function tudo<T>(tabela: string, colunas: string, ordem: string, filtro?: (q: any) => any): Promise<T[]> {
@@ -44,9 +43,7 @@ function Indicador({ nome, valor, base, meta, andado, serie, mes, ajuda }: {
       <h3 className="text-[13px] text-muted-foreground">{nome}</h3>
       <p className="text-[34px] font-display font-semibold tabular-nums leading-none tracking-tight mt-2">{valor}</p>
       <p className="text-[13px] text-muted-foreground mt-2">Base {base} · meta {meta}</p>
-      <div className="h-1 bg-foreground/10 mt-3" role="img" aria-label={andado == null ? "Sem dados para medir o avanço" : `${Math.round(andado)}% do caminho até a meta`}>
-        <div className="h-full bg-primary" style={{ width: `${andado ?? 0}%` }} />
-      </div>
+      {andado != null && <div className="h-1 bg-foreground/10 mt-3" role="img" aria-label={`${Math.round(andado)}% do caminho até a meta`}><div className="h-full bg-primary" style={{ width: `${andado}%` }} /></div>}
       <div className="flex items-end gap-1.5 h-14 mt-4" aria-hidden>
         {serie.map((s) => (
           <div key={s.mes} className="flex-1 h-full flex flex-col justify-end items-center gap-1">
@@ -71,7 +68,8 @@ function Cuidado({ nome, valor, apoio }: { nome: string; valor: string; apoio: s
   );
 }
 
-export default function Eficiencia() {
+/** Aba "Eficiência" de Indicadores. `aoLer` leva a hora da leitura para o topo da página. */
+export default function Eficiencia({ aoLer }: { aoLer: (quando: string | null) => void }) {
   const agora = mesDe(new Date());
   const [mes, setMes] = useState(agora);
   const [dados, setDados] = useState<{ tarefas: TarefaEf[]; demandas: DemandaEf[]; guardas: Guarda[]; sincronizado: string | null } | null>(null);
@@ -93,6 +91,8 @@ export default function Eficiencia() {
     })();
     return () => { vivo = false; };
   }, []);
+
+  useEffect(() => aoLer(dados?.sincronizado ?? null), [dados, aoLer]);
 
   const conta = useMemo(() => {
     if (!dados) return null;
@@ -124,27 +124,34 @@ export default function Eficiencia() {
     const metaDias = base.diasAteEntrega == null ? null : base.diasAteEntrega * (1 + META.diasAteEntrega);
     const metaRap = base.rapidas == null ? null : Math.min(100, base.rapidas + META.rapidasPontos);
     const ganho = base.horasPorEntrega != null && metaHoras != null ? (base.horasPorEntrega - metaHoras) * atual.entregas : null;
+    // Os meses da base não mostram avanço: comparar a base com ela mesma pareceria um ganho que ainda não houve
+    const naBase = BASE_MESES.includes(mes), avanco: typeof caminho = (b, m, a) => (naBase ? null : caminho(b, m, a));
+    const poupado = !naBase && base.horasPorEntrega != null && atual.horasPorEntrega != null ? Math.round((base.horasPorEntrega - atual.horasPorEntrega) * atual.entregas) : null;
     const queda = base.horasPorEntrega && metaHoras != null ? (1 - metaHoras / base.horasPorEntrega) * 100 : null;
     return (
       <>
-        <p className="text-[13px] text-muted-foreground -mt-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[13px] text-muted-foreground max-w-[80ch]">
           <Link to={`/processos/${PROCESSO}`} className="text-foreground hover:underline underline-offset-4 decoration-primary">Contratos: execução da demanda</Link>
           {` · ${atual.entregas} ${atual.entregas === 1 ? "entrega" : "entregas"} em ${rotuloMes(mes)} · base ${BASE_TEXTO}, antes da IA nos passos`}
           {mes === agora && " · mês em andamento"}
+          {naBase && ` · o ganho começa a ser medido em ${PRIMEIRO_MES}`}
         </p>
+        <Escolha rotulo="Mês" valor={mes} semVazio opcoes={opcoes} onChange={setMes} />
+        </div>
 
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-x-10 gap-y-10">
           <Indicador nome="Horas por entrega" valor={horas(atual.horasPorEntrega)} base={horas(base.horasPorEntrega)} meta={horas(metaHoras)}
-            andado={caminho(base.horasPorEntrega, metaHoras, atual.horasPorEntrega)} serie={de("horasPorEntrega")} mes={mes}
+            andado={avanco(base.horasPorEntrega, metaHoras, atual.horasPorEntrega)} serie={de("horasPorEntrega")} mes={mes}
             ajuda="Horas lançadas nos projetos da área no mês, divididas pelas entregas externas do mês." />
           <Indicador nome="Tempo de uma elaboração" valor={minutos(atual.minutosElaboracao)} base={minutos(base.minutosElaboracao)} meta={minutos(metaMin)}
-            andado={caminho(base.minutosElaboracao, metaMin, atual.minutosElaboracao)} serie={de("minutosElaboracao")} mes={mes}
+            andado={avanco(base.minutosElaboracao, metaMin, atual.minutosElaboracao)} serie={de("minutosElaboracao")} mes={mes}
             ajuda="Mediana das horas lançadas nas tarefas de elaboração ou análise." />
           <Indicador nome="Dias úteis até a entrega" valor={dec(atual.diasAteEntrega, 0)} base={dec(base.diasAteEntrega, 0)} meta={dec(metaDias)}
-            andado={caminho(base.diasAteEntrega, metaDias, atual.diasAteEntrega)} serie={de("diasAteEntrega")} mes={mes}
+            andado={avanco(base.diasAteEntrega, metaDias, atual.diasAteEntrega)} serie={de("diasAteEntrega")} mes={mes}
             ajuda="Mediana de dias úteis entre a abertura da demanda no Asana e a entrega." />
           <Indicador nome={`Entregas em até ${RAPIDA_ATE_DIAS} dias úteis`} valor={pct(atual.rapidas)} base={pct(base.rapidas)} meta={pct(metaRap)}
-            andado={caminho(base.rapidas, metaRap, atual.rapidas)} serie={de("rapidas")} mes={mes}
+            andado={avanco(base.rapidas, metaRap, atual.rapidas)} serie={de("rapidas")} mes={mes}
             ajuda="Parte das entregas do mês feitas em até 2 dias úteis da abertura." />
         </div>
 
@@ -162,7 +169,8 @@ export default function Eficiencia() {
           {queda != null && (
             <p className="text-sm text-foreground max-w-[75ch]">
               Meta: {horas(metaHoras)} por entrega, {Math.round(queda)}% abaixo da base.
-              {ganho != null && atual.entregas > 0 && ` Com as ${atual.entregas} entregas de ${rotuloMes(mes)}, são ${Math.round(ganho)} horas livres no mês.`}
+              {ganho != null && atual.entregas > 0 && ` Num mês com ${atual.entregas} entregas, isso libera ${Math.round(ganho)} horas.`}
+              {poupado != null && (poupado > 0 ? ` Em ${rotuloMes(mes)}, foram ${poupado} horas a menos do que na base.` : ` Em ${rotuloMes(mes)}, ainda não houve ganho.`)}
             </p>
           )}
           <Tabela colunas={["Etapa", ">Base", ">Meta", `>${rotuloMes(mes)}`, ">Horas a ganhar", "Onde a IA entra"]}>
@@ -181,7 +189,7 @@ export default function Eficiencia() {
         </section>
 
         <Como>
-          <li>Os dados vêm do Asana e se atualizam sozinhos todo dia, junto com os Indicadores por área. Só entram projetos da equipe de Contratos com tarefa de Entrega Externa.</li>
+          <li>Os dados vêm do Asana e se atualizam sozinhos todo dia, junto com os da aba Contratos. Só entram projetos da equipe de Contratos com tarefa de Entrega Externa.</li>
           <li>A base é fixa: {BASE_TEXTO}, juntando os três meses. As metas são percentuais sobre a base e podem ser ajustadas.</li>
           <li>Horas por entrega usa as horas lançadas nas tarefas. Hora lançada depois do fim do mês entra no mês em que a tarefa foi concluída.</li>
           <li>A etapa de cada tarefa é lida pelo nome dela (elaboração, análise, revisão, ajustes, FUP, reunião).</li>
@@ -192,13 +200,5 @@ export default function Eficiencia() {
     );
   };
 
-  return (
-    <AppShell>
-      <Pagina titulo="Indicadores de eficiência"
-        caminho={<Migalhas itens={[["Processos", "/processos"], ["Indicadores"]]} />} apoio={dados?.sincronizado && `Asana, ${dataHora(dados.sincronizado)}`}
-        acoes={<Escolha rotulo="Mês" valor={mes} semVazio opcoes={opcoes} onChange={setMes} />}>
-        {corpo()}
-      </Pagina>
-    </AppShell>
-  );
+  return <div className="space-y-10">{corpo()}</div>;
 }
