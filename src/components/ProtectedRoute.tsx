@@ -1,6 +1,6 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth, AppRole } from '@/contexts/AuthContext';
-import { Loader2 } from 'lucide-react';
+import { Carregando } from '@/components/layout/AppShell';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -16,11 +16,7 @@ export function ProtectedRoute({ children, requireAdmin = false, allowedRoles, p
 
   // Espera saber o perfil antes de mostrar qualquer tela.
   if (isLoading || (user && !rolesCarregados)) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    );
+    return <Carregando />;
   }
 
   if (!user) {
