@@ -5,14 +5,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Painel WSA</title>
-    <meta name="description" content="Painel de gestão de clientes recorrentes — WSA" />
+    <meta name="description" content="Painel de gestão do Wolff e Scripes Advogados" />
     <meta name="author" content="WSA" />
+    <meta name="robots" content="noindex" />
     <link rel="icon" type="image/png" href="/favicon.ico" />
     <link rel="alternate icon" type="image/svg+xml" href="/favicon.svg" />
 
     <meta property="og:title" content="Painel WSA" />
-    <meta property="og:description" content="Painel de gestão de clientes recorrentes — WSA" />
+    <meta property="og:description" content="Painel de gestão do Wolff e Scripes Advogados" />
     <meta property="og:type" content="website" />
+
+    <!-- O modo escuro entra antes de a tela ser desenhada: sem isto, a página piscava clara -->
+    <script>
+      try {
+        const tema = localStorage.getItem("theme");
+        document.documentElement.classList.toggle("dark", tema ? tema === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
+      } catch { /* sem armazenamento, fica no claro */ }
+    </script>
   </head>
 
   <body>
