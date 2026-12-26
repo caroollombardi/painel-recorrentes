@@ -1,12 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Background, BaseEdge, ConnectionMode, EdgeLabelRenderer, getSmoothStepPath, Handle, MarkerType, MiniMap, NodeResizer, Panel, Position, ReactFlow, ReactFlowProvider,
-  applyNodeChanges, getNodesBounds, useReactFlow, type Connection, type Edge, type EdgeProps, type Node, type NodeChange, type NodeProps,
+  applyNodeChanges, getNodesBounds, useReactFlow, useStore, type Connection, type Edge, type EdgeProps, type Node, type NodeChange, type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { Bot, Clock, Maximize2, Minus, Plus, Scan, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { absoluto, CABECA, comprimento, encaixar, inicioDaRaia, menorTamanho, nomeDe, raiaNoPonto, raiasEmOrdem } from "@/lib/processos/fluxo";
+import { absoluto, CABECA, comprimento, emOrdem, encaixar, inicioDaRaia, menorTamanho, nomeDe, raiaNoPonto, raiasEmOrdem } from "@/lib/processos/fluxo";
 import type { Atividade, Conexao, Fluxo, Lado, Raia, TipoForma } from "@/lib/processos/tipos";
 
 const LADOS: [Lado, Position][] = [["c", Position.Top], ["d", Position.Right], ["b", Position.Bottom], ["e", Position.Left]];
@@ -86,6 +86,28 @@ interface Props {
   aoTrocarRaia?: (trocas: { id: string; para: string; x: number; y: number }[], semTroca: Fluxo) => void;
   aoSoltarForma?: (tipo: TipoForma, p: { x: number; y: number }) => void;
   acoes?: React.MutableRefObject<AcoesDiagrama | null>;
+}
+
+/** Espaço em volta do fluxo; embaixo ficam os botões de zoom. */
+const EM_VOLTA = 20, EMBAIXO = 60, FOLGA = { x: `${EM_VOLTA}px`, top: `${EM_VOLTA}px`, bottom: `${EMBAIXO}px` } as const;
+/** Abaixo deste zoom a letra das atividades fica pequena demais para ler. */
+const LEGIVEL = 0.9;
+
+/** Ao arrastar o fluxo, o nome das raias sairia da tela. Ele fica preso na borda, para sempre se saber de quem é o passo. */
+function NomesPresos({ f, horizontal }: { f: Fluxo; horizontal: boolean }) {
+  const [x, y, z] = useStore((s) => s.transform), W = useStore((s) => s.width), H = useStore((s) => s.height);
+  if ((horizontal ? x : y) >= 0) return null; // a faixa com os nomes ainda está na tela
+  return (
+    <div aria-hidden className="absolute inset-0 overflow-hidden pointer-events-none z-[4]">{raiasEmOrdem(f).map((r) => {
+      const inicio = inicioDaRaia(f, r.id) * z + (horizontal ? y : x), de = Math.max(0, inicio), ate = Math.min(horizontal ? H : W, inicio + r.tamanho * z);
+      return ate - de > 28 && (
+        <div key={r.id} className="absolute flex items-center justify-center text-center bg-muted border-border text-[11px] font-semibold leading-tight text-foreground overflow-hidden px-1"
+          style={horizontal ? { left: 0, top: de, height: ate - de, width: 34, writingMode: "vertical-rl", transform: "rotate(180deg)", borderLeftWidth: 1, borderTopWidth: 1 } : { top: 0, left: de, width: ate - de, height: 34, borderBottomWidth: 1, borderRightWidth: 1 }}>
+          <span className="line-clamp-2">{r.nome}</span>
+        </div>
+      );
+    })}</div>
+  );
 }
 
 export function Diagrama(p: Props) { return <ReactFlowProvider><Interno {...p} /></ReactFlowProvider>; }
@@ -177,13 +199,49 @@ function Interno({ fluxo: f, edita = false, selecionados, comProblema, aoSelecio
   useEffect(() => {
     if (!acoes) return;
     acoes.current = {
-      centralizar: () => { rf.fitView({ padding: 0.06, duration: 200 }); },
+      centralizar: () => { rf.fitView({ padding: FOLGA, duration: 200 }); },
       focar: (id) => { rf.fitView({ nodes: [{ id }], maxZoom: 1, duration: 300 }); },
       elemento: () => caixa.current?.querySelector<HTMLElement>(".react-flow__viewport") ?? null,
       limites: () => getNodesBounds(rf.getNodes().filter((n) => n.type === "raia")),
       meio: () => { const r = caixa.current!.getBoundingClientRect(); return rf.screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); },
     };
   });
+  const compr = comprimento(f), larg = f.raias.reduce((n, r) => n + r.tamanho, 0), [w, h] = horizontal ? [compr, larg] : [larg, compr];
+  // Fluxo que não cabe com letra legível abre no começo dele, ou no passo escolhido, em vez de abrir inteiro e minúsculo
+  const abrir = () => {
+    const { width: W, height: H } = caixa.current!.getBoundingClientRect(), livreX = W - EM_VOLTA * 2, livreY = H - EM_VOLTA - EMBAIXO;
+    const escolhido = f.atividades.find((a) => selecionados.has(a.id)), alvo = escolhido ?? f.atividades.find((a) => a.tipo === "inicio") ?? f.atividades[0];
+    const inteiro = Math.min(livreX / w, livreY / h);
+    if (!alvo || inteiro >= LEGIVEL) { rf.fitView({ padding: FOLGA, maxZoom: Math.max(1, LEGIVEL) }); return; }
+    const zoom = Math.min(1, Math.max(LEGIVEL, livreY / h)), p = absoluto(f, alvo);
+    // Com muitas raias, o segundo passo pode estar bem longe do primeiro: enquadra os primeiros que cabem juntos
+    let [de, ate] = horizontal ? [p.y, p.y + alvo.altura] : [p.x, p.x + alvo.largura];
+    for (const a of escolhido ? [] : emOrdem(f).filter((q) => q.tipo !== "anotacao").slice(0, 4)) {
+      const q = absoluto(f, a), [i, j] = horizontal ? [q.y, q.y + a.altura] : [q.x, q.x + a.largura], [d, t] = [Math.min(de, i), Math.max(ate, j)];
+      if ((t - d) * zoom > (horizontal ? livreY : livreX)) break;
+      [de, ate] = [d, t];
+    }
+    const meio = (de + ate) / 2;
+    // Mantém o alvo no meio, sem sobrar vazio de um lado enquanto há fluxo escondido do outro
+    const eixo = (centro: number, tamanho: number, livre: number) => (tamanho * zoom <= livre ? EM_VOLTA : Math.min(EM_VOLTA, Math.max(EM_VOLTA + livre - tamanho * zoom, EM_VOLTA + livre / 2 - centro * zoom)));
+    rf.setViewport({ x: eixo(horizontal ? p.x + alvo.largura / 2 : meio, w, livreX), y: eixo(horizontal ? meio : p.y + alvo.altura / 2, h, livreY), zoom });
+  };
+  // Na leitura, o painel do passo ocupa parte da tela: o passo escolhido não pode ficar escondido atrás dele
+  const escolhida = !edita && selecionados.size === 1 ? [...selecionados][0] : null;
+  useEffect(() => {
+    const a = escolhida && atual.current.f.atividades.find((q) => q.id === escolhida);
+    if (!a) return;
+    const t = setTimeout(() => {
+      const c = caixa.current?.getBoundingClientRect(), painel = caixa.current?.closest("[data-tela-cheia]")?.querySelector("aside")?.getBoundingClientRect();
+      if (!c?.width) return;
+      const livreY = painel && painel.width >= c.width ? painel.top - c.top : c.height, z = rf.getZoom(), p = absoluto(atual.current.f, a), cx = p.x + a.largura / 2, cy = p.y + a.altura / 2;
+      const s = rf.flowToScreenPosition({ x: cx, y: cy }), mx = (a.largura / 2) * z + 8, my = (a.altura / 2) * z + 8;
+      if (s.x - mx < c.left || s.x + mx > c.right || s.y - my < c.top || s.y + my > c.top + livreY) rf.setViewport({ x: c.width / 2 - cx * z, y: livreY / 2 - cy * z, zoom: z }, { duration: 200 });
+    }, 80);
+    return () => clearTimeout(t);
+  }, [escolhida, rf]);
+  // O mapinha só ajuda quando uma parte do fluxo está fora da tela
+  const temMais = useStore((s) => { const [x, y, z] = s.transform; return x < -1 || y < -1 || x + w * z > s.width + 1 || y + h * z > s.height + 1; });
   const ver = rf.flowToScreenPosition({ x: guias.x ?? 0, y: guias.y ?? 0 }), r = caixa.current?.getBoundingClientRect();
   const BOTAO = "w-8 h-8 flex items-center justify-center text-foreground hover:text-primary";
 
@@ -195,15 +253,16 @@ function Interno({ fluxo: f, edita = false, selecionados, comProblema, aoSelecio
         onSelectionChange={({ nodes }) => { if (edita && nodes.length > 1) aoSelecionar(new Set(nodes.filter((n) => n.type === "forma").map((n) => n.id))); }}
         onConnect={conectar} onNodeDrag={(_, n, t) => setGuias(t.length > 1 || n.type !== "forma" ? {} : alinhar(n).guias)} onNodeDragStop={soltou}
         onNodesDelete={undefined} deleteKeyCode={null} connectionMode={ConnectionMode.Loose} nodesDraggable={edita} nodesConnectable={edita} elementsSelectable
-        snapToGrid={edita} snapGrid={[5, 5]} minZoom={0.15} maxZoom={2} fitView fitViewOptions={{ padding: 0.06 }} proOptions={{ hideAttribution: false }} zoomOnDoubleClick={false} panOnScroll={false}
+        snapToGrid={edita} snapGrid={[5, 5]} minZoom={0.15} maxZoom={2} onInit={abrir} proOptions={{ hideAttribution: false }} zoomOnDoubleClick={false} panOnScroll={false}
         onKeyDown={(e) => { const id = (e.target as HTMLElement).closest?.("[data-id]")?.getAttribute("data-id"); if ((e.key === "Enter" || e.key === " ") && id) { e.preventDefault(); aoSelecionar(new Set([id])); } }}>
         <Background gap={20} size={1} color="hsl(var(--foreground) / 0.12)" />
-        <MiniMap pannable zoomable className="!bg-card !border !border-border !m-3 hidden sm:block" style={{ width: 150, height: 90 }} maskColor="hsl(var(--foreground) / 0.08)"
-          nodeColor={(n) => (n.type === "raia" ? "hsl(var(--muted))" : selecionados.has(n.id) ? "hsl(var(--primary))" : "hsl(var(--foreground) / 0.35)")} />
+        {temMais && <MiniMap pannable zoomable className="!bg-card !border !border-border !m-3 hidden sm:block" style={{ width: 150, height: 90 }} maskColor="hsl(var(--foreground) / 0.08)"
+          nodeColor={(n) => (n.type === "raia" ? "hsl(var(--muted))" : selecionados.has(n.id) ? "hsl(var(--primary))" : "hsl(var(--foreground) / 0.35)")} />}
+        <NomesPresos f={f} horizontal={horizontal} />
         <Panel position="bottom-left" className="!m-3 flex border border-border bg-card rounded-md">
           <button type="button" className={BOTAO} aria-label="Diminuir zoom" title="Diminuir zoom" onClick={() => rf.zoomOut({ duration: 150 })}><Minus className="w-4 h-4" /></button>
           <button type="button" className={BOTAO} aria-label="Aumentar zoom" title="Aumentar zoom" onClick={() => rf.zoomIn({ duration: 150 })}><Plus className="w-4 h-4" /></button>
-          <button type="button" className={BOTAO} aria-label="Ver tudo" title="Ver tudo" onClick={() => rf.fitView({ padding: 0.06, duration: 200 })}><Scan className="w-4 h-4" /></button>
+          <button type="button" className={BOTAO} aria-label="Ver tudo" title="Ver tudo" onClick={() => rf.fitView({ padding: FOLGA, duration: 200 })}><Scan className="w-4 h-4" /></button>
           <button type="button" className={BOTAO} aria-label="Tela cheia" title="Tela cheia" onClick={() => {
             const alvo = caixa.current?.closest<HTMLElement>("[data-tela-cheia]") ?? caixa.current; if (document.fullscreenElement) document.exitFullscreen(); else alvo?.requestFullscreen?.();
           }}><Maximize2 className="w-4 h-4" /></button>

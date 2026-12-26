@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
 import { Abas, Aviso, Pagina } from "@/components/minimal";
 import ClientesManager from "@/components/settings/ClientesManager";
@@ -8,18 +9,21 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
+import Users from "./Users";
 
-type Aba = "clientes" | "equipe" | "limites" | "metas";
+const ABAS = [["clientes", "Clientes"], ["equipe", "Equipe"], ["usuarios", "Usuários"], ["limites", "Limites gerais"], ["metas", "Limites por cliente"]] as const;
+type Aba = (typeof ABAS)[number][0];
 
 export default function Settings() {
-  const [aba, setAba] = useState<Aba>("clientes");
+  const [params, setParams] = useSearchParams();
+  const aba = ABAS.find(([id]) => id === params.get("aba"))?.[0] ?? "clientes";
   return (
     <AppShell>
       <Pagina titulo="Configurações">
-        <Abas<Aba> rotulo="Configurações" valor={aba} onChange={setAba}
-          opcoes={[["clientes", "Clientes"], ["equipe", "Equipe"], ["limites", "Limites gerais"], ["metas", "Limites por cliente"]]} />
+        <Abas<Aba> rotulo="Configurações" valor={aba} onChange={(a) => setParams(a === "clientes" ? {} : { aba: a }, { replace: true })} opcoes={ABAS} />
         {aba === "clientes" && <ClientesManager />}
         {aba === "equipe" && <EquipeManager />}
+        {aba === "usuarios" && <Users />}
         {aba === "limites" && <LimitesGerais />}
         {aba === "metas" && <MetasAlertasManager />}
       </Pagina>

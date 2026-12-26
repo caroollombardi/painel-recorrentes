@@ -1,7 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, LabelList } from "recharts";
-import { AppShell } from "@/components/layout/AppShell";
-import { Abas, Aviso, BarrasLista, CEL, Como, dataHora, DICA, EIXO, Escolha, Externo, LINHA, Numero, Pagina, Tabela, Titulo, VERMELHO } from "@/components/minimal";
+import { Abas, Aviso, BarrasLista, CEL, Como, DICA, EIXO, Escolha, Externo, LINHA, Numero, Tabela, Titulo, VERMELHO } from "@/components/minimal";
 import { cn } from "@/lib/utils";
 import { useRegistrosData, type Registro } from "@/hooks/use-registros-data";
 
@@ -43,8 +42,10 @@ function concluidosComHora(regs: Registro[]): Registro[] {
 type Serie = "horas" | "medianaHoras" | "comExigencia";
 const asana = (caminho: string) => `https://app.asana.com/0/${caminho}`;
 
-export default function RegistrosDashboard() {
+/** Aba "Registros na junta" de Indicadores. `aoLer` leva a hora da leitura para o topo da página. */
+export default function RegistrosDashboard({ aoLer }: { aoLer: (quando: string | null) => void }) {
   const { data, isLoading, error } = useRegistrosData();
+  useEffect(() => aoLer(data?.generatedAt ?? null), [data, aoLer]);
   const [serie, setSerie] = useState<Serie>("horas");
   const [periodo, setPeriodo] = useState<string>("6");
   const [documento, setDocumento] = useState<string>("todos");
@@ -148,12 +149,16 @@ export default function RegistrosDashboard() {
   const antigos = filaAberta.filter((r) => r.diasCiclo > 30).length;
 
   return (
-    <AppShell>
-      <Pagina titulo="Registros na junta" apoio={data && `Asana, ${dataHora(data.generatedAt)}`}
-        acoes={data && <>
-          <Escolha rotulo="Período" semVazio valor={periodo} onChange={setPeriodo} opcoes={[["3", "Últimos 3 meses"], ["6", "Últimos 6 meses"], ["12", "Últimos 12 meses"]]} />
-          <Escolha rotulo="Documento" valor={documento === "todos" ? "" : documento} onChange={(v) => setDocumento(v || "todos")} opcoes={documentos.map((d) => [d, d])} />
-        </>}>
+    <div className="space-y-10">
+      {data && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[13px] text-muted-foreground">Atos registrados na Junta Comercial, do primeiro protocolo à conclusão</p>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+            <Escolha rotulo="Período" semVazio valor={periodo} onChange={setPeriodo} opcoes={[["3", "Últimos 3 meses"], ["6", "Últimos 6 meses"], ["12", "Últimos 12 meses"]]} />
+            <Escolha rotulo="Documento" valor={documento === "todos" ? "" : documento} onChange={(v) => setDocumento(v || "todos")} opcoes={documentos.map((d) => [d, d])} />
+          </div>
+        </div>
+      )}
         {isLoading ? <p className="text-sm text-muted-foreground py-16 text-center">Carregando…</p>
           : error && !data ? <Aviso>{error}</Aviso>
           : !data ? null : (
@@ -241,7 +246,6 @@ export default function RegistrosDashboard() {
             </Como>
           </>
         )}
-      </Pagina>
-    </AppShell>
+    </div>
   );
 }

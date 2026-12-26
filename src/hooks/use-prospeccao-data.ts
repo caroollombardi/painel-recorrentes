@@ -123,7 +123,7 @@ export const PROSPECCAO_SNAPSHOT_KEY = "__prospeccao_snapshot__";
 
 let cache: { data: ProspeccaoData; updatedAt: Date | null } | null = null;
 
-async function lerSnapshot(): Promise<{ data: ProspeccaoData; updatedAt: Date } | null> {
+export async function lerSnapshot(): Promise<{ data: ProspeccaoData; updatedAt: Date } | null> {
   const { data, error } = await supabase
     .from("dashboard_data")
     .select("data, updated_at")

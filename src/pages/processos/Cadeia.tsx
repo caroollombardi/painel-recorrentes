@@ -55,7 +55,7 @@ export default function Cadeia() {
     <TelaHub hub={hub}>
       <Pagina titulo="Cadeia de valor" caminho={<Migalhas itens={[["Processos", "/processos"], ["Cadeia de valor"]]} />}
         apoio={feito.processos ? `${plural(feito.processos)} em ${feito.escritos} dos ${feito.temas} temas. Em laranja, os elos que já têm processo.` : "Ainda não há processos publicados."}
-        acoes={edita && <Acao icone={Pencil} onClick={() => navegar("/processos/estrutura")}>Editar estrutura</Acao>}>
+        acoes={edita && <Acao icone={Pencil} onClick={() => navegar("/processos/estrutura")}>Áreas e temas</Acao>}>
         <div className="space-y-8 !mt-8">
         {camada("estrategico", temas("estrategico"))}
         {camada("finalistico", (

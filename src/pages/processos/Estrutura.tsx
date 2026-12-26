@@ -23,10 +23,10 @@ export default function Estrutura() {
   };
   return (
     <TelaHub hub={hub}>
-      <Pagina titulo="Áreas e macroprocessos" caminho={<Migalhas itens={[["Processos", "/processos"], ["Áreas e macroprocessos"]]} />} apoio="A base da cadeia de valor e dos códigos dos processos">
+      <Pagina titulo="Áreas e temas" caminho={<Migalhas itens={[["Processos", "/processos"], ["Áreas e temas"]]} />} apoio="A base da cadeia de valor e dos códigos dos processos">
         {!edita ? <Aviso>Seu perfil não altera a estrutura.</Aviso> : (
           <>
-            <Abas<"areas" | "macros"> rotulo="Estrutura" valor={aba} onChange={setAba} opcoes={[["areas", "Áreas"], ["macros", "Macroprocessos"]]} />
+            <Abas<"areas" | "macros"> rotulo="Estrutura" valor={aba} onChange={setAba} opcoes={[["areas", "Áreas"], ["macros", "Temas"]]} />
             {aba === "areas" ? (
               <Lista tabela="ph_areas" campoAtivo="ativa" comSigla itens={hub.areas.map((a) => ({ ...a, ativo: a.ativa }))} uso={(id) => hub.processos.filter((p) => p.area_id === id).length} rodar={rodar} />
             ) : (["estrategico", "finalistico", "suporte"] as TipoMacro[]).map((t) => (
@@ -58,7 +58,7 @@ function Lista({ tabela, campoAtivo, itens, extra = {}, comSigla, uso, rodar }: 
         </div>
       ))}
       <form className="flex items-center gap-3 pt-2" onSubmit={async (e) => { e.preventDefault(); if (await rodar(() => db.from(tabela).insert({ ...extra, nome: nome.trim(), ordem: Math.max(0, ...l.map((x) => x.ordem)) + 1, ...(comSigla ? { sigla: sigla.trim().toUpperCase() } : {}) }))) { setNome(""); setSigla(""); } }}>
-        <Input value={nome} onChange={(e) => setNome(e.target.value)} placeholder={comSigla ? "Nova área" : "Novo macroprocesso"} aria-label="Nome do novo item" className="h-8 flex-1 text-[13px]" />
+        <Input value={nome} onChange={(e) => setNome(e.target.value)} placeholder={comSigla ? "Nova área" : "Novo tema"} aria-label="Nome do novo item" className="h-8 flex-1 text-[13px]" />
         {comSigla && <Input value={sigla} onChange={(e) => setSigla(e.target.value)} placeholder="Sigla" aria-label="Sigla da nova área" maxLength={5} className="h-8 w-20 text-[13px] uppercase" />}
         <button type="submit" disabled={!nome.trim() || (comSigla && sigla.trim().length < 2)} className="inline-flex items-center gap-1.5 h-8 text-[13px] font-medium text-foreground hover:text-primary disabled:text-muted-foreground"><Plus className="w-3.5 h-3.5" />Incluir</button>
       </form>

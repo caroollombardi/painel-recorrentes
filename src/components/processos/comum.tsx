@@ -1,15 +1,18 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
-import { Aviso } from "@/components/minimal";
+import { Aviso, FOCO, VERMELHO } from "@/components/minimal";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { dataBR } from "@/lib/datas";
 import { mensagem, rpc, type Hub, type ProcessoLista } from "@/lib/processos/dados";
+import type { Medida } from "@/lib/processos/medidas";
 import { CRITICIDADE, NIVEL, STATUS, TIPO_MACRO } from "@/lib/processos/tipos";
+import { cn } from "@/lib/utils";
 
 export const hoje = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
-export const dataBR = (d: string | null | undefined) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "");
+export { dataBR };
 export const revisaoVencida = (p: ProcessoLista) => !!p.vigente && !!p.proxima_revisao && p.proxima_revisao < hoje();
 /** Status para listar: um processo publicado que está sendo editado continua publicado. */
 export const statusDe = (p: ProcessoLista) => (p.arquivado_em ? "arquivado" : p.versao?.status ?? "rascunho");
@@ -20,6 +23,18 @@ export function Migalhas({ itens }: { itens: [string, string?][] }) {
     <nav aria-label="Você está em" className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted-foreground">
       {itens.map(([t, para], i) => <span key={i} className="inline-flex items-center gap-1.5">{i > 0 && <span aria-hidden>/</span>}{para ? <Link to={para} className="hover:text-foreground hover:underline underline-offset-4">{t}</Link> : <span className="text-foreground">{t}</span>}</span>)}
     </nav>
+  );
+}
+
+/** Os números de um processo em uma linha, com o caminho para a tela de onde eles vêm. */
+export function NumerosDoProcesso({ id, medidas }: { id: string; medidas: Medida[] }) {
+  const dele = medidas.filter((m) => m.processo === id && m.valor !== null);
+  if (!dele.length) return null;
+  return (
+    <p className="flex flex-wrap gap-x-6 gap-y-1 text-[13px]">{dele.map((m) => (
+      <Link key={m.texto} to={m.destino} title="Ver de onde vem este número" className={cn("group text-muted-foreground hover:text-foreground", FOCO)}>
+        <span className={cn("font-semibold tabular-nums", m.urgente ? VERMELHO : "text-foreground")}>{m.valor}</span> <span className="group-hover:underline underline-offset-4 decoration-border">{m.texto}</span>
+      </Link>))}</p>
   );
 }
 
@@ -63,7 +78,7 @@ export function NovoProcesso({ hub, aberto, aoFechar, aoCriar, inicial = {} }: {
           <label className="block space-y-1"><span className="text-xs text-muted-foreground">Nome</span><Input autoFocus required value={f.nome} onChange={(e) => m({ nome: e.target.value })} placeholder="Ex.: Elaboração de contratos" /></label>
           <div className="grid sm:grid-cols-2 gap-4">
             <Selecao rotulo="Área" valor={f.area} vazio="Escolha" onChange={(v) => m({ area: v })} opcoes={hub.areas.filter((a) => a.ativa).map((a) => [a.id, a.nome])} />
-            <Selecao rotulo="Macroprocesso" valor={f.macro} vazio="Definir depois" onChange={(v) => m({ macro: v })} grupos={opcoesMacro(hub)} />
+            <Selecao rotulo="Tema" valor={f.macro} vazio="Definir depois" onChange={(v) => m({ macro: v })} grupos={opcoesMacro(hub)} />
             <Selecao rotulo="Nível" valor={f.nivel} onChange={(v) => m({ nivel: v })} opcoes={Object.entries(NIVEL)} />
             {f.nivel !== "processo" && <Selecao rotulo="Faz parte de" valor={f.pai} vazio="Escolha" onChange={(v) => m({ pai: v })} opcoes={hub.processos.filter((p) => !p.arquivado_em && p.nivel !== "procedimento" && (f.nivel === "procedimento" || p.nivel === "processo")).map((p) => [p.id, `${p.codigo} ${p.nome}`])} />}
             <Selecao rotulo="Responsável" valor={f.responsavel} vazio="Definir depois" onChange={(v) => m({ responsavel: v })} opcoes={hub.pessoas.filter((p) => p.ativo).map((p) => [p.id, p.nome])} />

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Command } from "cmdk";
+import { Link } from "react-router-dom";
 import { Check, ChevronRight, Search, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -13,7 +14,7 @@ import { cn } from "@/lib/utils";
 export const FOCO = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-4 focus-visible:ring-offset-background rounded-sm";
 
 /** Título das telas: a letra de destaque do manual da marca. */
-export const TITULO = "font-marca italic font-normal text-[34px] leading-[1.15] tracking-[-0.01em] text-foreground";
+export const TITULO = "font-marca italic lining-nums font-normal text-[34px] leading-[1.15] tracking-[-0.01em] text-foreground";
 
 export function Titulo({ children }: { children: React.ReactNode }) {
   return <h2 className="text-sm font-display font-semibold text-foreground">{children}</h2>;
@@ -30,17 +31,35 @@ export function Acao({ icone: Icone, girando, children, ...props }: {
 }
 
 /** Número grande com o nome embaixo. Com `ativo` definido funciona como filtro; só com `onClick`, como atalho; sem nada, é só leitura. */
-export function Numero({ rotulo, valor, ajuda, apoio, ativo, alerta, onClick }: {
-  rotulo: string; valor: number | string; ajuda?: string; apoio?: string; ativo?: boolean; alerta?: boolean; onClick?: () => void;
+export function Numero({ rotulo, valor, ajuda, apoio, ativo, alerta, para, onClick }: {
+  rotulo: string; valor: number | string; ajuda?: string; apoio?: string; ativo?: boolean; alerta?: boolean; /** Leva para a tela de onde o número vem. */ para?: string; onClick?: () => void;
 }) {
-  const Peca = onClick ? "button" : "div";
+  const classe = cn("group block self-start text-left min-w-0", FOCO), dentro = <>
+    <span className={cn("block text-[34px] font-display font-semibold tabular-nums leading-none tracking-tight whitespace-nowrap", alerta && valor !== 0 ? "text-destructive dark:text-red-400" : "text-foreground")}>{valor}</span>
+    <span className={cn("inline-block text-[13px] mt-2 pb-1 border-b-2 transition-colors",
+      ativo ? "text-foreground border-primary" : "text-muted-foreground border-transparent", (onClick || para) && !ativo && "group-hover:text-foreground")}>{rotulo}</span>
+    {apoio && <span className="block text-[13px] text-muted-foreground">{apoio}</span>}
+  </>;
+  if (para) return <Link to={para} title={ajuda} className={classe}>{dentro}</Link>;
+  if (onClick) return <button type="button" onClick={onClick} aria-pressed={ativo} title={ajuda} className={classe}>{dentro}</button>;
+  return <div title={ajuda} className={classe}>{dentro}</div>;
+}
+
+export interface LinhaNumero { valor: number | string | null; texto: React.ReactNode; /** Segunda linha, discreta. */ apoio?: string; /** Fica à direita, discreto. */ lado?: string; para?: string; urgente?: boolean; ajuda?: string }
+/** Lista de números com o que cada um significa. Com `para`, a linha leva até lá. Valor nulo: não deu para ler. */
+export function Numeros({ itens }: { itens: LinhaNumero[] }) {
   return (
-    <Peca onClick={onClick} aria-pressed={onClick ? ativo : undefined} title={ajuda} className={cn("group self-start text-left min-w-0", FOCO)}>
-      <span className={cn("block text-[34px] font-display font-semibold tabular-nums leading-none tracking-tight whitespace-nowrap", alerta && valor !== 0 ? "text-destructive dark:text-red-400" : "text-foreground")}>{valor}</span>
-      <span className={cn("inline-block text-[13px] mt-2 pb-1 border-b-2 transition-colors",
-        ativo ? "text-foreground border-primary" : "text-muted-foreground border-transparent", onClick && !ativo && "group-hover:text-foreground")}>{rotulo}</span>
-      {apoio && <span className="block text-[13px] text-muted-foreground">{apoio}</span>}
-    </Peca>
+    <ul className="mt-2">{itens.map((i, k) => {
+      const dentro = <>
+        <span title={i.ajuda} className={cn("w-11 shrink-0 text-right text-base font-semibold tabular-nums", i.valor === null ? "text-muted-foreground" : i.urgente ? VERMELHO : "text-foreground")}>{i.valor ?? "—"}</span>
+        <span className={cn("flex-1 min-w-0 text-sm text-foreground", i.para && "group-hover:underline underline-offset-4 decoration-border")}>{i.texto}{i.valor === null && <span className="sr-only"> (não foi possível ler agora)</span>}
+          {i.apoio && <span className="block mt-0.5 text-[13px] text-muted-foreground">{i.apoio}</span>}</span>
+        {i.lado && <span className="text-xs text-muted-foreground whitespace-nowrap">{i.lado}</span>}
+      </>;
+      return <li key={k} className="border-b border-border/60">{i.para
+        ? <Link to={i.para} className={cn("group flex items-baseline gap-4 py-2.5", FOCO, "rounded-none")}>{dentro}<ChevronRight aria-hidden className="w-3.5 h-3.5 shrink-0 self-center text-muted-foreground" /></Link>
+        : <div className="flex items-baseline gap-4 py-2.5 pr-[30px]">{dentro}</div>}</li>;
+    })}</ul>
   );
 }
 

@@ -5,6 +5,8 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Acao, FOCO, Numero, TITULO } from "@/components/minimal";
 import { AsanaDrawer } from "@/components/dashboard/AsanaDrawer";
 import { PresentationMode } from "@/components/dashboard/PresentationMode";
+import { Historico } from "@/components/recorrentes/Historico";
+import { useContratosAntesDe } from "@/hooks/use-contratos-em";
 import { usePresentationMode } from "@/hooks/use-presentation-mode";
 import { useMonthlySnapshots } from "@/hooks/use-monthly-snapshots";
 import { mesDosDados } from "@/lib/month-progress";
@@ -46,6 +48,11 @@ const horas = (v: number) => `${v.toLocaleString("pt-BR", { maximumFractionDigit
 const dataBR = (d: string) => d.slice(0, 10).split("-").reverse().slice(0, 2).join("/");
 const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const VERMELHO = "text-destructive dark:text-red-400";
+/** "25 contratos, 2 a mais que em novembro" */
+const contratos = (n: number, antes: number | undefined, mes: string) => {
+  const d = antes === undefined ? null : n - antes;
+  return `${n} contrato${n === 1 ? "" : "s"}${d === null ? "" : d === 0 ? `, como em ${mes}` : `, ${Math.abs(d)} a ${d > 0 ? "mais" : "menos"} que em ${mes}`}`;
+};
 const COLUNAS = "md:grid-cols-[minmax(0,5fr)_minmax(0,5fr)_52px_84px_104px_112px]";
 
 export function Dashboard({ data, lastUpdated }: { data: DashboardData; lastUpdated?: Date | null }) {
@@ -55,12 +62,14 @@ export function Dashboard({ data, lastUpdated }: { data: DashboardData; lastUpda
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
   const [asana, setAsana] = useState<string | null>(null);
   const tv = usePresentationMode();
-  const { getPreviousMonthSnapshot } = useMonthlySnapshots();
+  const { snapshots, getPreviousMonthSnapshot } = useMonthlySnapshots();
 
   // Na virada, os dados seguem sendo do mês anterior até a primeira atualização
   const { indice: mes, ano, corrente } = mesDosDados(data.mes, lastUpdated);
   const anterior = getPreviousMonthSnapshot(mes, ano);
   const nomeAnterior = MESES[(mes + 11) % 12];
+  const contratosAntes = useContratosAntesDe(ano, mes);
+  const usoAnterior = anterior?.total_valor && contratosAntes && contratosAntes.credito > 0 ? Math.round((anterior.total_valor / contratosAntes.credito) * 100) : null;
   const { currentDay, totalDays, percentElapsed } = data.monthProgress;
 
   const total = useMemo(() => {
@@ -70,6 +79,8 @@ export function Dashboard({ data, lastUpdated }: { data: DashboardData; lastUpda
     const credito = soma(comCredito, (c) => c.creditUsage!.valorCredito);
     return {
       valor,
+      contratos: comCredito.length,
+      mensalidades: soma(comCredito, (c) => c.creditUsage!.valorPago ?? 0),
       horas: soma(data.clients, (c) => c.horasMensal),
       projecao: percentElapsed > 0 ? valor / (percentElapsed / 100) : valor,
       uso: credito > 0 ? Math.round((soma(comCredito, (c) => c.creditUsage!.valorConsumido) / credito) * 100) : null,
@@ -144,14 +155,18 @@ export function Dashboard({ data, lastUpdated }: { data: DashboardData; lastUpda
           </div>
         </header>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-8">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-8 gap-y-8">
           <Numero rotulo={corrente ? "Consumido no mês" : `Consumido em ${MESES[mes]}`} valor={reais(total.valor)} ajuda="Horas trabalhadas vezes o valor-hora de cada pessoa"
-            apoio={anterior ? `${nomeAnterior} fechou em ${reais(anterior.total_valor)}` : undefined} />
-          {corrente && <Numero rotulo="Projeção do mês" valor={reais(total.projecao)} ajuda={`Se o ritmo continuar igual. ${Math.round(percentElapsed)}% do mês já passou`} />}
+            apoio={anterior?.total_valor ? `${nomeAnterior} fechou em ${reais(anterior.total_valor)}` : undefined} />
+          {corrente && <Numero rotulo="Projeção do mês" valor={reais(total.projecao)} ajuda="Se o ritmo continuar igual" apoio={`${Math.round(percentElapsed)}% do mês já passou`} />}
           <Numero rotulo={corrente ? "Horas no mês" : `Horas em ${MESES[mes]}`} valor={horas(Math.round(total.horas))}
-            apoio={anterior ? `${nomeAnterior} fechou em ${horas(Math.round(anterior.total_horas))}` : undefined} />
-          {total.uso !== null && <Numero rotulo="Crédito consumido" valor={`${total.uso}%`} alerta={total.uso >= 100} ajuda="Somando o crédito de todos os contratos" />}
+            apoio={anterior?.total_horas ? `${nomeAnterior} fechou em ${horas(Math.round(anterior.total_horas))}` : undefined} />
+          {total.uso !== null && <Numero rotulo="Crédito consumido" valor={`${total.uso}%`} alerta={total.uso >= 100} ajuda="Somando o crédito de todos os contratos"
+            apoio={usoAnterior !== null ? `${nomeAnterior} fechou em ${usoAnterior}%` : undefined} />}
+          {total.contratos > 0 && <Numero rotulo="Mensalidades" valor={reais(total.mensalidades)} ajuda="O que os clientes mensais pagam por mês, pelos contratos em vigor" apoio={contratos(total.contratos, contratosAntes?.contratos, nomeAnterior)} />}
         </div>
+
+        <Historico snapshots={snapshots} />
 
         {!!data.semValor?.length && (
           <p className="text-[13px] text-foreground border-l-2 border-destructive pl-3">
