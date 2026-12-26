@@ -4,6 +4,9 @@ import { ChevronRight, Download, Search, X } from "lucide-react";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AppShell } from "@/components/layout/AppShell";
 import { Acao, Aviso, CEL, dataHora, Escolha, Externo, FOCO, LINHA, Numero, Tabela, Titulo, TITULO } from "@/components/minimal";
+import { proximosPrazos, RECORTE, semDono } from "@/lib/carteira-resumo";
+import { diaDaSemana, hojeSP } from "@/lib/datas";
+import { nomeCurto } from "@/lib/nomes";
 import { paraRedistribuir, pessoasDaCarteira } from "@/lib/redistribuir";
 import { cn } from "@/lib/utils";
 import { useCarteiraData, type ProjetoCarteira, type Situacao } from "@/hooks/use-carteira-data";
@@ -21,20 +24,26 @@ const FAIXAS: { id: string; rotulo: string; tem: (p: ProjetoCarteira) => boolean
   { id: "em_dia", rotulo: "Em dia", tem: (p) => p.situacao === "em_dia" },
   { id: "em_espera", rotulo: "Em espera", tem: (p) => p.situacao === "em_espera" },
 ];
+// Estas cortam as faixas de outro jeito: um projeto sem dono também está atrasado, parado ou em dia
+const RECORTES: typeof FAIXAS = [
+  { id: "sem_dono", rotulo: "Sem dono", tem: semDono },
+  { id: "atrasado_sem_ninguem", rotulo: "Atrasado e sem ninguém", tem: RECORTE.atrasadoSemNinguem },
+  { id: "sem_dono_nem_ninguem", rotulo: "Sem dono e sem ninguém", tem: RECORTE.semDonoNemNinguem },
+];
+const SITUACOES = [...FAIXAS, ...RECORTES];
 
 const SEM_DONO = "Sem responsável";
 const REDEFINIR = "A redefinir";
 const NAO_INFORMADO = "Não informado";
 const TOP = 8;
 
-const semDono = (p: ProjetoCarteira) => !p.dono || p.dono_saiu;
 const donoDe = (p: ProjetoCarteira) => (!p.dono ? SEM_DONO : p.dono_saiu ? REDEFINIR : p.dono);
 // Projeto sem tarefa pendente não está com ninguém: fica fora do gráfico de pessoas
 const pessoaDe = (p: ProjetoCarteira) => (!p.pendentes ? null : !p.com_quem ? SEM_DONO : p.com_quem_saiu ? REDEFINIR : p.com_quem);
 const areaDe = (p: ProjetoCarteira) => p.area ?? NAO_INFORMADO;
 const contratoDe = (p: ProjetoCarteira) => p.contrato ?? NAO_INFORMADO;
 
-const curto = (n: string) => ([SEM_DONO, REDEFINIR, NAO_INFORMADO].includes(n) ? n : n.split(" ").slice(0, / d[aeo]s? /i.test(` ${n.split(" ")[1]} `) ? 3 : 2).join(" "));
+const curto = (n: string) => ([SEM_DONO, REDEFINIR, NAO_INFORMADO].includes(n) ? n : nomeCurto(n));
 const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 /** "FUP - CLIENTE - Projeto" vira "FUP": cliente e projeto já estão na mesma linha. */
 export function passoCurto(tarefa: string, cliente: string, demanda: string): string {
@@ -44,7 +53,6 @@ export function passoCurto(tarefa: string, cliente: string, demanda: string): st
 }
 const dataBR = (d: string | null) => (d ? d.split("-").reverse().join("/") : "");
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
-const hojeSP = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 const diasDesde = (d: string) => Math.max(0, Math.round((Date.parse(hojeSP()) - Date.parse(d)) / 864e5));
 
 /** Dias desde a última tarefa concluída. Nulo enquanto o Asana não foi lido. */
@@ -53,17 +61,17 @@ const AVISAR_APOS = 15; // com menos dias que isso, a linha não menciona
 
 interface Filtros {
   busca: string; situacao: string; cliente: string; pessoa: string; area: string; contrato: string; semAvanco: string;
+  /** Dia do próximo passo, AAAA-MM-DD. */
+  dia: string;
   tipo: "pontuais" | "continuos" | "todos";
 }
-const VAZIO: Filtros = { busca: "", situacao: "", cliente: "", pessoa: "", area: "", contrato: "", semAvanco: "", tipo: "pontuais" };
+const VAZIO: Filtros = { busca: "", situacao: "", cliente: "", pessoa: "", area: "", contrato: "", semAvanco: "", dia: "", tipo: "pontuais" };
 
 function passa(p: ProjetoCarteira, f: Filtros, exceto?: keyof Filtros): boolean {
   const usa = (k: keyof Filtros) => k !== exceto && !!f[k];
   if (f.tipo !== "todos" && p.continuo !== (f.tipo === "continuos")) return false;
-  if (usa("situacao")) {
-    const faixa = FAIXAS.find((x) => x.id === f.situacao);
-    if (f.situacao === "sem_dono" ? !semDono(p) : !faixa?.tem(p)) return false;
-  }
+  if (usa("situacao") && !SITUACOES.find((x) => x.id === f.situacao)?.tem(p)) return false;
+  if (usa("dia") && p.proxima_data !== f.dia) return false;
   if (usa("cliente") && p.cliente !== f.cliente) return false;
   if (usa("pessoa") && pessoaDe(p) !== f.pessoa) return false;
   if (usa("area") && areaDe(p) !== f.area) return false;
@@ -71,6 +79,12 @@ function passa(p: ProjetoCarteira, f: Filtros, exceto?: keyof Filtros): boolean 
   if (usa("semAvanco") && (semAvancoHa(p) ?? -1) < Number(f.semAvanco)) return false;
   if (usa("busca") && !norm(`${p.cliente} ${p.demanda}`).includes(norm(f.busca.trim()))) return false;
   return true;
+}
+
+/** Os próximos dias com projeto marcado, com quantos são. O dia escolhido aparece mesmo que já tenha passado. */
+function opcoesDeDia(ps: ProjetoCarteira[], escolhido: string): [string, string, number][] {
+  const dias = proximosPrazos(ps, hojeSP(), 60).map((d) => [d.dia, diaDaSemana(d.dia), d.n] as [string, string, number]);
+  return !escolhido || dias.some(([d]) => d === escolhido) ? dias : [[escolhido, diaDaSemana(escolhido), ps.filter((p) => p.proxima_data === escolhido).length], ...dias];
 }
 
 interface Barra { nome: string; total: number; faixas: number[] }
@@ -90,14 +104,15 @@ function agrupar(ps: ProjetoCarteira[], chave: (p: ProjetoCarteira) => string | 
 
 export default function CarteiraDashboard() {
   const { projetos, historico, carregando, erro, faltaTabela } = useCarteiraData();
-  // Atalho vindo da Início: /carteira?situacao=atrasado
+  // Atalhos vindos do Início: /carteira?situacao=atrasado e /carteira?dia=2027-01-08
   const [parametros] = useSearchParams();
   const [f, setF] = useState<Filtros>(() => {
-    const situacao = parametros.get("situacao") ?? "";
-    return { ...VAZIO, situacao: situacao === "sem_dono" || FAIXAS.some((x) => x.id === situacao) ? situacao : "" };
+    const situacao = parametros.get("situacao") ?? "", dia = parametros.get("dia") ?? "";
+    return { ...VAZIO, situacao: SITUACOES.some((x) => x.id === situacao) ? situacao : "", dia: /^\d{4}-\d{2}-\d{2}$/.test(dia) ? dia : "" };
   });
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
-  const [todosAbertos, setTodosAbertos] = useState(false);
+  // Quem vem do Início por um dia ou pelos projetos sem ninguém quer ver quais são: a lista já chega aberta
+  const [todosAbertos, setTodosAbertos] = useState(!!f.dia || f.situacao.endsWith("_ninguem"));
 
   const mudar = (parte: Partial<Filtros>) => setF((v) => ({ ...v, ...parte }));
   const alternar = (campo: "situacao" | "cliente" | "pessoa" | "area" | "contrato", valor: string) =>
@@ -114,6 +129,7 @@ export default function CarteiraDashboard() {
       atrasados: n(FAIXAS[0].tem), parados: n(FAIXAS[1].tem), aguardando: n(FAIXAS[2].tem), semDono: n(semDono),
       porCliente: agrupar(sem("cliente"), (p) => p.cliente),
       porPessoa: agrupar(sem("pessoa"), pessoaDe),
+      dias: opcoesDeDia(sem("dia"), f.dia),
       lista: sem(),
     };
   }, [projetos, f]);
@@ -214,7 +230,8 @@ export default function CarteiraDashboard() {
                   className="w-full h-8 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none" />
               </label>
               <Escolha rotulo="Situação" valor={f.situacao} onChange={(x) => mudar({ situacao: x })}
-                opcoes={[...FAIXAS.map((x) => [x.id, x.rotulo] as [string, string]), ["sem_dono", "Sem dono"]]} />
+                opcoes={SITUACOES.map((x) => [x.id, x.rotulo])} />
+              <Escolha rotulo="Prazo" valor={f.dia} onChange={(x) => mudar({ dia: x })} opcoes={v.dias} />
               <Escolha rotulo="Pessoa" valor={f.pessoa} onChange={(x) => mudar({ pessoa: x })} opcoes={comTotal(v.porPessoa, curto)} />
               <Escolha rotulo="Cliente" valor={f.cliente} onChange={(x) => mudar({ cliente: x })} opcoes={comTotal(v.porCliente)} />
               <Escolha rotulo="Área" valor={f.area} onChange={(x) => mudar({ area: x })} opcoes={opcoes(areaDe)} />
@@ -293,6 +310,8 @@ export default function CarteiraDashboard() {
                 <li>Aguardando retorno: a próxima tarefa tem "FUP" ou "Aguardando" no nome e está no prazo.</li>
                 <li>Em espera: o projeto está com esse status no Asana, mesmo que tenha tarefa vencida.</li>
                 <li>Sem dono: o projeto não tem responsável no Asana, ou está com alguém marcado como inativo em Configurações, Equipe. Conta junto com as outras situações.</li>
+                <li>Sem ninguém: o próximo passo não tem responsável ou está com quem saiu do escritório, ou o projeto não tem tarefa pendente.</li>
+                <li>Prazo: o dia do próximo passo, que é a tarefa pendente com a data mais próxima.</li>
                 <li>Contínuos ({continuos}): "Gestão de Demandas", "Cronograma" e "Consultivo". Ficam à parte porque não encerram.</li>
                 {fora.length > 0 && <li>Clientes com projeto aberto fora do portfólio CLIENTES: {fora.join(", ")}.</li>}
               </ul>
