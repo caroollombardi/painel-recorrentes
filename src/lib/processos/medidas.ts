@@ -19,6 +19,9 @@ export interface Medida { processo: string; /** Nulo: não deu para ler agora. *
 
 const NOMES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const POUCAS = 10; // no começo do mês, uma ou duas entregas dariam um percentual enganoso
+/** Em que mês os indicadores abrem: o atual, ou o último que fechou, enquanto o atual tem poucas entregas. */
+export const mesParaMedir = (meses: { mes: string; entregas?: number | null }[], atual: string) =>
+  meses.filter((m) => (m.entregas ?? 0) >= POUCAS && m.mes <= atual).map((m) => m.mes).sort().at(-1) ?? atual;
 /** O mês mais recente que já tem entregas para medir. */
 export function prazoContratos(meses: { mes: string; c1_pct_no_prazo: number | null; entregas: number | null }[]): Medida {
   const nome = (x: { mes: string }) => NOMES[+x.mes.slice(5, 7) - 1], pct = (x: { c1_pct_no_prazo: number | null }) => `${Math.round(Number(x.c1_pct_no_prazo))}%`;
