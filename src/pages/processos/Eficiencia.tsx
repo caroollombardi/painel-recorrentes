@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Aviso, CEL, Como, Escolha, LINHA, Tabela, Titulo } from "@/components/minimal";
 import { supabase } from "@/integrations/supabase/client";
 import { BASE_MESES, caminho, JANELA_LEITURA_DIAS, mapa, medir, META, metaHorasPorEntrega, RAPIDA_ATE_DIAS, type DemandaEf, type Medida, type TarefaEf } from "@/lib/eficiencia";
+import { mesParaMedir } from "@/lib/processos/medidas";
 import { cn } from "@/lib/utils";
 
 // Indicadores de eficiência do processo de Contratos. Os dados são os mesmos da aba Contratos:
@@ -71,9 +72,10 @@ function Cuidado({ nome, valor, apoio }: { nome: string; valor: string; apoio: s
 /** Aba "Eficiência" de Indicadores. `aoLer` leva a hora da leitura para o topo da página. */
 export default function Eficiencia({ aoLer }: { aoLer: (quando: string | null) => void }) {
   const agora = mesDe(new Date());
-  const [mes, setMes] = useState(agora);
+  const [escolhido, setMes] = useState<string | null>(null);
   const [dados, setDados] = useState<{ tarefas: TarefaEf[]; demandas: DemandaEf[]; guardas: Guarda[]; sincronizado: string | null } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const mes = escolhido ?? mesParaMedir(dados?.guardas ?? [], `${agora}-01`).slice(0, 7);
 
   useEffect(() => {
     let vivo = true;

@@ -4,17 +4,22 @@ import type { VercelRequest } from "@vercel/node";
 
 export class Recusado extends Error { constructor(public status: number, mensagem: string) { super(mensagem); } }
 
-export function supabaseServidor() {
+/** Endereço e cabeçalhos de quem fala com o Supabase pelo servidor. */
+export function conexao() {
   const e = process.env;
   const url = e.SUPABASE_URL || e.VITE_SUPABASE_URL;
   const chave = e.SUPABASE_SECRET_KEY || e.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !chave) throw new Error("Falta a chave do Supabase na Vercel.");
   // A chave nova (sb_secret_) vai só no apikey
-  const base = { apikey: chave, "Content-Type": "application/json", ...(chave.startsWith("sb_") ? {} : { Authorization: `Bearer ${chave}` }) };
+  return { url, cabecalhos: { apikey: chave, "Content-Type": "application/json", ...(chave.startsWith("sb_") ? {} : { Authorization: `Bearer ${chave}` }) } };
+}
+
+export function supabaseServidor() {
+  const { url, cabecalhos } = conexao();
   return async (caminho: string, init: { method?: string; prefer?: string; body?: unknown } = {}): Promise<any> => {
     const r = await fetch(`${url}/rest/v1/${caminho}`, {
       method: init.method ?? "GET",
-      headers: { ...base, ...(init.prefer ? { Prefer: init.prefer } : {}) },
+      headers: { ...cabecalhos, ...(init.prefer ? { Prefer: init.prefer } : {}) },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
     const t = await r.text();
@@ -23,11 +28,11 @@ export function supabaseServidor() {
   };
 }
 
-/** Quem não é da rotina diária precisa estar logado, ativo e com um perfil que veja o painel todo. Sem permissão, lança Recusado. */
-export async function exigirEquipe(req: VercelRequest, supa: ReturnType<typeof supabaseServidor>): Promise<string> {
+/** Quem está chamando: a rotina diária, que pode tudo, ou uma pessoa logada e ativa, com os papéis dela. Fora isso, lança Recusado. */
+async function quemChama(req: VercelRequest, supa: ReturnType<typeof supabaseServidor>): Promise<{ id: string; papeis: string[] }> {
   const e = process.env;
   const auth = String(req.headers.authorization || "");
-  if (e.CRON_SECRET && auth === `Bearer ${e.CRON_SECRET}`) return "cron";
+  if (e.CRON_SECRET && auth === `Bearer ${e.CRON_SECRET}`) return { id: "cron", papeis: ["admin"] };
   const url = e.SUPABASE_URL || e.VITE_SUPABASE_URL;
   const anon = e.VITE_SUPABASE_PUBLISHABLE_KEY || e.SUPABASE_ANON_KEY;
   const u = auth.startsWith("Bearer ") && anon ? await fetch(`${url}/auth/v1/user`, { headers: { apikey: anon, Authorization: auth } }) : null;
@@ -37,7 +42,19 @@ export async function exigirEquipe(req: VercelRequest, supa: ReturnType<typeof s
     supa(`user_roles?select=role&user_id=eq.${id}`) as Promise<{ role: string }[]>,
     supa(`profiles?select=is_active&user_id=eq.${id}`),
   ]);
-  if (!papeis?.some((p) => p.role !== "indicadores") || perfil?.[0]?.is_active === false) throw new Recusado(403, "Seu acesso não permite isso.");
+  return { id, papeis: perfil?.[0]?.is_active === false ? [] : (papeis ?? []).map((p) => p.role) };
+}
+
+/** Rotinas de leitura: qualquer perfil que veja o painel todo. */
+export async function exigirEquipe(req: VercelRequest, supa: ReturnType<typeof supabaseServidor>): Promise<string> {
+  const { id, papeis } = await quemChama(req, supa);
+  if (!papeis.some((p) => p !== "indicadores")) throw new Recusado(403, "Seu acesso não permite isso.");
+  return id;
+}
+
+export async function exigirAdmin(req: VercelRequest, supa: ReturnType<typeof supabaseServidor>): Promise<string> {
+  const { id, papeis } = await quemChama(req, supa);
+  if (!papeis.includes("admin")) throw new Recusado(403, "Só administradores podem fazer isso.");
   return id;
 }
 

@@ -5,7 +5,7 @@ import { diaDaSemana } from "@/lib/datas";
 import { emLista, ha, ultimaLeitura } from "@/lib/inicio";
 import { linhaDoTempo } from "@/lib/linha-do-tempo";
 import { nomeCurto } from "@/lib/nomes";
-import { prazoContratos, semanaPassada } from "@/lib/processos/medidas";
+import { mesParaMedir, prazoContratos, semanaPassada } from "@/lib/processos/medidas";
 
 const p = (x: Partial<ProjetoCarteira>) => ({ cliente: "A", continuo: false, situacao: "em_dia", dono: "Ana", dono_saiu: false, pendentes: 1, com_quem: "Ana", com_quem_saiu: false, proxima_data: null, ...x }) as ProjetoCarteira;
 const agora = Date.parse("2026-12-26T20:00:00Z");
@@ -96,4 +96,13 @@ describe("comparações", () => {
       { mes: "nov/26", ano: 2026, m: 11, horas: 534, valor: 267200, clientes: 2 },
     ]);
   });
+});
+
+it("virada do mês: os indicadores abrem no último mês com entregas para medir", () => {
+  const dez = { mes: "2026-12-01", entregas: 59 }, nov = { mes: "2026-11-01", entregas: 70 };
+  expect(mesParaMedir([nov, dez], "2026-12-01")).toBe("2026-12-01");
+  expect(mesParaMedir([dez, nov], "2027-01-01")).toBe("2026-12-01"); // janeiro sem nenhuma
+  expect(mesParaMedir([nov, dez, { mes: "2027-01-01", entregas: 9 }], "2027-01-01")).toBe("2026-12-01");
+  expect(mesParaMedir([nov, dez, { mes: "2027-01-01", entregas: 10 }], "2027-01-01")).toBe("2027-01-01");
+  expect(mesParaMedir([], "2027-01-01")).toBe("2027-01-01"); // ainda lendo
 });

@@ -139,6 +139,7 @@ export async function pdfProcesso({ p, v, fluxo, situacao, documentos }: { p: Pr
     f.traco(24);
     if (a.tipo === "decisao") {
       f.texto(`${nomeDe(a)} (${raia})`, { x: 9, junto: 6 });
+      if (a.descricao?.trim()) f.texto(a.descricao, { x: 9, tam: 10 });
       for (const c of fluxo.conexoes.filter((c) => c.origem === a.id)) f.texto(`${c.condicao || "Segue"}: ${nome(c.destino)}`, { x: 9, tam: 10, cor: CINZA });
       f.y += 2.5; continue;
     }

@@ -332,8 +332,9 @@ function Lista<T>({ titulo, vazio, itens, rotulo, url, detalhe, chave }: {
 
 export function IndicadoresSocietario({ versao = 0 }: { versao?: number }) {
   const hoje = new Date();
-  const [preset, setPreset] = useState<Preset>("ano");
-  const [periodo, setPeriodo] = useState(() => periodoDoPreset("ano", new Date())!);
+  // Em janeiro e fevereiro o ano ainda tem pouco para mostrar: abre nos últimos 12 meses
+  const [preset, setPreset] = useState<Preset>(() => (hoje.getMonth() < 2 ? "12m" : "ano"));
+  const [periodo, setPeriodo] = useState(() => periodoDoPreset(preset, new Date())!);
   const { de, ate } = periodo;
   const noPeriodo = (d?: string | null) => !!d && d >= de && d <= ate;
   const escolherPreset = (v: Preset) => {

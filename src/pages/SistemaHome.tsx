@@ -13,6 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { ClientData, DashboardData } from "@/lib/data-parser";
 import { mesDosDados } from "@/lib/month-progress";
 import { proximosPrazos, RECORTE, resumirCarteira, type DiaDePrazo } from "@/lib/carteira-resumo";
+import { avisosDaCopia, useCopia } from "@/lib/copia";
 import { emLista, ultimaLeitura } from "@/lib/inicio";
 import { nomeCurto } from "@/lib/nomes";
 import { calcularFluxo } from "@/lib/saude-pipeline";
@@ -30,7 +31,7 @@ interface SistemaHomeProps {
 
 export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeProps) {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const atualizacao = useAtualizacao();
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState("");
@@ -50,6 +51,7 @@ export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeP
   const { veTudo } = usePermissoes();
   const contratos = usePrazoContratos();
   const decisoes = useDecisoesAbertas(veTudo);
+  const copia = useCopia(isAdmin);
   const prospeccao = { total: prospeccaoData?.resumo.total ?? 0, semMotivo: prospeccaoData?.resumo.semMotivo ?? 0 };
 
   // Quem está em alerta, de quem mais usou para quem menos usou: a mesma regra da tela de recorrentes
@@ -97,12 +99,13 @@ export default function SistemaHome({ dashboardData, lastUpdated }: SistemaHomeP
   const pendencias = ([
     { valor: daCarteira(carteira.atrasadosSemNinguem), texto: "projetos atrasados, sem ninguém na tarefa", para: "/carteira?situacao=atrasado_sem_ninguem", urgente: true, ajuda: "A tarefa vencida está sem responsável, ou com quem saiu do escritório" },
     { valor: dashboardData ? alertas.length : null, texto: "clientes recorrentes com crédito em alerta", para: "/recorrentes", urgente: true, apoio: emLista(alertas, alertas.slice(0, 3).join(", ").length > 48 ? 2 : 3), ajuda: "Acima do crédito ou perto de esgotar" },
+    ...avisosDaCopia(copia.data),
     { valor: daCarteira(carteira.semDonoNemNinguem), texto: "projetos sem dono e sem ninguém na tarefa", para: "/carteira?situacao=sem_dono_nem_ninguem", apoio: comAlguem ? `outros ${comAlguem} sem dono têm alguém na tarefa` : undefined, ajuda: "Não têm tarefa pendente, ou ela está sem responsável ou com quem saiu do escritório" },
     { valor: daCarteira(carteira.parados), texto: "projetos parados, sem próximo passo com data", para: "/carteira?situacao=parado" },
     { valor: lendoRegistros ? "…" : registrosData ? registrosParados : null, texto: "registros na junta há mais de 30 dias", para: "/indicadores?ver=registros" },
     { valor: decisoes, texto: decisoes === 1 ? "decisão de processo em aberto" : "decisões de processo em aberto", para: "/processos/decisoes" },
     { valor: lendoProspeccao ? "…" : prospeccaoData ? prospeccao.semMotivo : null, texto: "prospecções encerradas sem motivo", para: "/prospeccao" },
-  ] as LinhaNumero[]).filter((l) => l.valor !== 0).map((l) => ({ ...l, urgente: l.urgente && typeof l.valor === "number" }));
+  ] as LinhaNumero[]).filter((l) => l.valor !== 0).map((l) => ({ ...l, urgente: l.urgente && l.valor !== null && l.valor !== "…" }));
 
   const lendo = lendoCarteira || lendoRegistros || lendoProspeccao;
   const leitura = ultimaLeitura([["Clientes recorrentes", lastUpdated], ["Projetos", projetos.reduce<string | null>((m, p) => (!m || p.sincronizado_em < m ? p.sincronizado_em : m), null)],
