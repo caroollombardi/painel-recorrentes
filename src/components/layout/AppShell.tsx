@@ -46,6 +46,7 @@ const DENTRO: Omit<ItemNav, "icon">[] = [
   { label: "Eficiência", path: "/indicadores?ver=eficiencia" },
   { label: "Áreas e temas dos processos", path: "/processos/estrutura", restrito: "gestao" },
   { label: "Usuários", path: "/settings?aba=usuarios", restrito: "admin" },
+  { label: "Cópia de segurança", path: "/settings?aba=copia", restrito: "admin" },
 ];
 
 // O menu é montado de novo a cada tela: sem guardar a escolha, ele reabria ao navegar
