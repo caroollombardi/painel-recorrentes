@@ -191,6 +191,7 @@ function Passos({ fluxo, hub, abertos, abrir, inicial, ver, edita, editar, suger
         if (a.tipo === "decisao") return (
           <li key={a.id} className="grid grid-cols-[32px_1fr] gap-x-3 py-3 border-b border-border/60 text-[13px]"><span aria-hidden className="text-right text-muted-foreground">?</span>
             <div><span className="text-foreground">{nomeDe(a)}</span> <span className="text-muted-foreground">({raia})</span>
+              {a.descricao?.trim() && <p className="mt-1 text-foreground whitespace-pre-line max-w-[75ch]">{a.descricao}</p>}
               <ul className="mt-1 text-muted-foreground">{fluxo.conexoes.filter((c) => c.origem === a.id).map((c) => <li key={c.id}>{c.condicao || "Segue"}: {nome(c.destino)}</li>)}</ul></div></li>
         );
         n++; const sim = abertos.has(a.id);
