@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
 import { Abas, Aviso, Pagina } from "@/components/minimal";
 import ClientesManager from "@/components/settings/ClientesManager";
+import CopiaSeguranca from "@/components/settings/CopiaSeguranca";
 import EquipeManager from "@/components/settings/EquipeManager";
 import MetasAlertasManager from "@/components/settings/MetasAlertasManager";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import Users from "./Users";
 
-const ABAS = [["clientes", "Clientes"], ["equipe", "Equipe"], ["usuarios", "Usuários"], ["limites", "Limites gerais"], ["metas", "Limites por cliente"]] as const;
+const ABAS = [["clientes", "Clientes"], ["equipe", "Equipe"], ["usuarios", "Usuários"], ["limites", "Limites gerais"], ["metas", "Limites por cliente"], ["copia", "Cópia de segurança"]] as const;
 type Aba = (typeof ABAS)[number][0];
 
 export default function Settings() {
@@ -26,6 +27,7 @@ export default function Settings() {
         {aba === "usuarios" && <Users />}
         {aba === "limites" && <LimitesGerais />}
         {aba === "metas" && <MetasAlertasManager />}
+        {aba === "copia" && <CopiaSeguranca />}
       </Pagina>
     </AppShell>
   );
