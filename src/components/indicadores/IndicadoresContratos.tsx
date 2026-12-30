@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { mesParaMedir } from "@/lib/processos/medidas";
 import { cn } from "@/lib/utils";
 import { PopAnexo } from "@/components/indicadores/PopAnexo";
 import { Escolha, Externo, Titulo } from "@/components/minimal";
@@ -142,8 +143,9 @@ function ListaEntregas<T extends { nome: string; url: string | null }>({ titulo,
 }
 
 export function IndicadoresContratos({ versao = 0 }: { versao?: number }) {
-  const [mes, setMes] = useState(mesAtual());
+  const [escolhido, setMes] = useState<string | null>(null);
   const [mensal, setMensal] = useState<Mensal[]>([]);
+  const mes = escolhido ?? mesParaMedir(mensal, mesAtual());
   const [entregas, setEntregas] = useState<Entrega[]>([]);
   const [projetos, setProjetos] = useState<Projeto[]>([]);
   const [estado, setEstado] = useState<"carregando" | "ok" | string>("carregando");
